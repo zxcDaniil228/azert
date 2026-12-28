@@ -1,0 +1,48 @@
+create table Departments
+(
+	Id int primary key identity,
+	Building int not null,				-- номер корпуса отделени 
+	DepartName nvarchar(100) not null,	-- название отделения
+)
+create table Doctors
+(
+	Id int primary key identity,		
+	DocName nvarchar(100) not null,		-- название доктора
+	Premium int not null default 0,		-- премия доктора
+	Salary int not null,				-- зарплата доктора
+	Surname nvarchar(100) not null		-- фамилия доктора
+)
+create table Examinations
+(
+	Id int primary key identity,
+	ExamName nvarchar(30) not null,		-- название объследования
+)
+create table Wards
+(
+	Id int primary key identity,
+	WardName nvarchar(30) not null,		-- название палаты
+	Places int not null,				-- мест в палате
+	DepartmentId int foreign key references Departments(Id),	-- в каком отделение палата
+)
+create table Sponsors
+(
+	Id int primary key identity,
+	SponsorName nvarchar(30) not null,	-- название спонсоров
+)
+create table Donations
+(
+	Id int primary key identity,
+	Amount int not null,				-- кол-во пожертвований
+	DonationDate date not null,			-- дата пожертвования
+	DepartmentId int foreign key references Departments(Id),	-- какому отделу пожерт
+	SponsorId int foreign key references Sponsors(Id),			-- какой спонсор пожерт
+)
+create table DoctorsExaminations
+(
+	Id int primary key identity,		
+	StartTime time not null,			-- время начала записи
+	EndTime time not null,				-- время конца записи
+	DoctorId int foreign key references Doctors(Id),			-- к какому доктору запись
+	ExaminationId int foreign key references Examinations(Id),	-- какое обследование
+	WardId int foreign key references Wards(Id),				-- в каокй палате обслед
+)
