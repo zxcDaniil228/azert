@@ -197,8 +197,39 @@ def keyboard():
         ],
         resize_keyboard=True
     )
+def games_keyboard():
+    return ReplyKeyboardMarkup(
+        keyboard=[
+            [KeyboardButton(text="🎯 Угадай число")],
+            [KeyboardButton(text="🎮 Викторина")],
+            [KeyboardButton(text="🔤 Угадай слово")],
+            [KeyboardButton(text="✊ Камень, ножницы, бумага")],
+            [KeyboardButton(text="🧮 Математический спринт")],
+            [KeyboardButton(text="🧠 Найди пару")],
+            [KeyboardButton(text="❓ Загадки")],
+            [KeyboardButton(text="🍀 Удача дня")],
+            [KeyboardButton(text="🔠 Перемешанные буквы")],
+            [KeyboardButton(text="📈 Больше или меньше")],
+            [KeyboardButton(text="⬅️ Главное меню")]
+        ],
+        resize_keyboard=True
+    )
+@dp.message(F.text == "🎮 Игры")
+async def open_games(message: Message):
+    await message.answer(
+        "🎮 AZERT — ВЫБИРАЙ ИГРУ!\n\n"
+        "Выбери одну из 10 игр и получай награды!",
+        reply_markup=games_keyboard()
+    )
 
 
+@dp.message(F.text == "⬅️ Главное меню")
+async def back_to_main(message: Message):
+    await message.answer(
+        "🏠 Главное меню AZERT",
+        reply_markup=keyboard()
+    )
+    
 @dp.message(CommandStart())
 async def start(message: Message):
     ensure_user(
