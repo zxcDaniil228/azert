@@ -188,12 +188,12 @@ def claim_bonus(user_id):
 def keyboard():
     return ReplyKeyboardMarkup(
         keyboard=[
-            [KeyboardButton(text="🎮 Викторина"),
-             KeyboardButton(text="🎯 Угадай число")],
-            [KeyboardButton(text="🏆 Рейтинг"),
-             KeyboardButton(text="🎁 Ежедневный бонус")],
+            [KeyboardButton(text="🎮 Игры")],
             [KeyboardButton(text="👤 Мой профиль"),
-             KeyboardButton(text="🏅 Достижения")],
+             KeyboardButton(text="🏆 Рейтинг")],
+            [KeyboardButton(text="🛒 Магазин"),
+             KeyboardButton(text="🎁 Ежедневный бонус")],
+            [KeyboardButton(text="🏅 Достижения")]
         ],
         resize_keyboard=True
     )
