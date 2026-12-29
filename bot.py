@@ -358,17 +358,25 @@ def bonus_streak_text(user_id):
     today = date.today()
     last_date = date.fromisoformat(last_bonus) if last_bonus else None
     if last_date == today:
-        current_day = ((max(1, streak) - 1) % 7) + 1
+        claimed_day = ((max(1, streak) - 1) % 7) + 1
+        current_day = (streak % 7) + 1
         status = "✅ Сегодняшний бонус уже получен"
     elif last_date == today - timedelta(days=1):
+        claimed_day = ((max(1, streak) - 1) % 7) + 1
         current_day = (streak % 7) + 1
         status = "🎁 Забери бонус сегодня, чтобы продолжить серию"
     else:
+        claimed_day = 0
         current_day = 1
         status = "🔥 Начни новую серию сегодня"
     lines = ["🎁 СЕРИЯ ЕЖЕДНЕВНЫХ НАГРАД AZERT", "", status, ""]
     for day, (points, coins) in BONUS_STREAK_REWARDS.items():
-        marker = "👉" if day == current_day else ("✅" if day < current_day and last_date and last_date >= today - timedelta(days=1) else "▫️")
+        if day == current_day:
+            marker = "👉"
+        elif claimed_day and day <= claimed_day:
+            marker = "✅"
+        else:
+            marker = "▫️"
         reward = f"+{coins} монет" + (f" и +{points} баллов" if points else "")
         lines.append(f"{marker} День {day}: {reward}")
     lines.extend(["", "Если пропустить целый день, серия начнётся заново.", "После 7-го дня цикл наград повторяется."])
