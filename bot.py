@@ -175,6 +175,16 @@ def init_db():
             CHECK (from_id != to_id)
         )""")
         con.execute("CREATE INDEX IF NOT EXISTS idx_friend_requests_to ON friend_requests(to_id)")
+        con.execute("""CREATE TABLE IF NOT EXISTS duels (
+            duel_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            challenger_id INTEGER NOT NULL,
+            opponent_id INTEGER NOT NULL,
+            status TEXT NOT NULL DEFAULT 'pending',
+            challenger_move TEXT,
+            opponent_move TEXT,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP
+        )""")
+        con.execute("CREATE INDEX IF NOT EXISTS idx_duels_players ON duels(challenger_id, opponent_id, status)")
 
 
 def ensure_user(user_id, username):
@@ -1319,6 +1329,8 @@ def friends_keyboard(user_id):
             InlineKeyboardButton(text=f"👤 {name or friend_id}", callback_data=f"friend:view:{friend_id}"),
             InlineKeyboardButton(text="➖ Удалить", callback_data=f"friend:remove:{friend_id}")
         ])
+    for friend_id, name, *_ in get_friends(user_id):
+        rows.append([InlineKeyboardButton(text=f"⚔️ Вызвать {name or friend_id}", callback_data=f"duel:challenge:{friend_id}")])
     rows.append([InlineKeyboardButton(text="🏆 Рейтинг друзей", callback_data="friend:rating")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
@@ -1470,6 +1482,183 @@ async def friend_callback(callback: CallbackQuery):
             result += f"{place}. {name}: {points} баллов\n"
         await callback.message.answer(result)
         await callback.answer()
+        return
+
+    await callback.answer("Неизвестное действие.", show_alert=True)
+
+
+
+DUEL_MOVES = {
+    "rock": "✊ Камень",
+    "scissors": "✌️ Ножницы",
+    "paper": "📄 Бумага",
+}
+DUEL_WINS = {("rock", "scissors"), ("scissors", "paper"), ("paper", "rock")}
+
+
+def duel_move_keyboard(duel_id):
+    return InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(text="✊ Камень", callback_data=f"duel:move:{duel_id}:rock"),
+        InlineKeyboardButton(text="✌️ Ножницы", callback_data=f"duel:move:{duel_id}:scissors"),
+        InlineKeyboardButton(text="📄 Бумага", callback_data=f"duel:move:{duel_id}:paper"),
+    ]])
+
+
+@dp.callback_query(F.data.startswith("duel:"))
+async def duel_callback(callback: CallbackQuery):
+    user_id = callback.from_user.id
+    parts = callback.data.split(":")
+    action = parts[1]
+
+    if action == "challenge":
+        opponent_id = int(parts[2])
+        low, high = friend_pair(user_id, opponent_id)
+        with db() as con:
+            is_friend = con.execute(
+                "SELECT 1 FROM friends WHERE user_low=? AND user_high=?", (low, high)
+            ).fetchone()
+            if not is_friend:
+                await callback.answer("Вы должны быть друзьями, чтобы начать дуэль.", show_alert=True)
+                return
+            pending = con.execute("""
+                SELECT 1 FROM duels WHERE status IN ('pending', 'active')
+                AND ((challenger_id=? AND opponent_id=?) OR (challenger_id=? AND opponent_id=?))
+            """, (user_id, opponent_id, opponent_id, user_id)).fetchone()
+            if pending:
+                await callback.answer("Между вами уже есть незавершённая дуэль.", show_alert=True)
+                return
+            cur = con.execute(
+                "INSERT INTO duels(challenger_id, opponent_id, status) VALUES (?, ?, 'pending')",
+                (user_id, opponent_id)
+            )
+            duel_id = cur.lastrowid
+        try:
+            await callback.bot.send_message(
+                opponent_id,
+                f"⚔️ ТЕБЯ ВЫЗВАЛИ НА ДУЭЛЬ!\n\n"
+                f"Игрок {callback.from_user.full_name} предлагает сыграть в «Камень, ножницы, бумага».",
+                reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
+                    InlineKeyboardButton(text="✅ Принять", callback_data=f"duel:accept:{duel_id}"),
+                    InlineKeyboardButton(text="❌ Отклонить", callback_data=f"duel:decline:{duel_id}")
+                ]])
+            )
+            await callback.answer("Вызов отправлен! ⚔️")
+            await callback.message.answer("📨 Вызов отправлен другу. Ждём ответа!")
+        except Exception:
+            with db() as con:
+                con.execute("UPDATE duels SET status='cancelled' WHERE duel_id=?", (duel_id,))
+            await callback.answer("Не удалось отправить вызов. Друг должен сначала открыть AZERT.", show_alert=True)
+        return
+
+    if action in ("accept", "decline"):
+        duel_id = int(parts[2])
+        with db() as con:
+            duel = con.execute(
+                "SELECT challenger_id, opponent_id, status FROM duels WHERE duel_id=?",
+                (duel_id,)
+            ).fetchone()
+            if not duel or duel[1] != user_id or duel[2] != "pending":
+                await callback.answer("Этот вызов уже недействителен.", show_alert=True)
+                return
+            challenger_id, opponent_id, _ = duel
+            new_status = "active" if action == "accept" else "declined"
+            con.execute("UPDATE duels SET status=? WHERE duel_id=?", (new_status, duel_id))
+        if action == "decline":
+            await callback.answer("Ты отклонил дуэль.")
+            try:
+                await callback.bot.send_message(challenger_id, "❌ Друг отклонил твой вызов на дуэль.")
+            except Exception:
+                pass
+            await callback.message.edit_text("Ты отклонил вызов на дуэль.")
+            return
+        await callback.answer("Дуэль началась! Выбирай ход ⚔️")
+        await callback.message.edit_text("⚔️ Дуэль принята! Выбери свой ход:", reply_markup=duel_move_keyboard(duel_id))
+        try:
+            await callback.bot.send_message(
+                challenger_id, "⚔️ Друг принял вызов! Выбери свой ход:",
+                reply_markup=duel_move_keyboard(duel_id)
+            )
+        except Exception:
+            with db() as con:
+                con.execute("UPDATE duels SET status='cancelled' WHERE duel_id=? AND status='active'", (duel_id,))
+            await callback.message.answer("Не удалось связаться с соперником. Возможно, он ещё не запускал AZERT.")
+        return
+
+    if action == "move":
+        duel_id = int(parts[2])
+        move = parts[3]
+        if move not in DUEL_MOVES:
+            await callback.answer("Неизвестный ход.", show_alert=True)
+            return
+        with db() as con:
+            duel = con.execute("""
+                SELECT challenger_id, opponent_id, status, challenger_move, opponent_move
+                FROM duels WHERE duel_id=?
+            """, (duel_id,)).fetchone()
+            if not duel or user_id not in duel[:2] or duel[2] != "active":
+                await callback.answer("Дуэль не найдена или уже завершена.", show_alert=True)
+                return
+            challenger_id, opponent_id, status, challenger_move, opponent_move = duel
+            is_challenger = user_id == challenger_id
+            existing_move = challenger_move if is_challenger else opponent_move
+            if existing_move:
+                await callback.answer("Ты уже сделал свой ход. Ждём соперника.")
+                return
+            column = "challenger_move" if is_challenger else "opponent_move"
+            con.execute(f"UPDATE duels SET {column}=? WHERE duel_id=? AND status='active'", (move, duel_id))
+            if is_challenger:
+                challenger_move = move
+            else:
+                opponent_move = move
+            both_chosen = bool(challenger_move and opponent_move)
+            if both_chosen:
+                con.execute("UPDATE duels SET status='finished' WHERE duel_id=? AND status='active'", (duel_id,))
+        if not both_chosen:
+            await callback.answer("Ход принят! Ждём соперника.")
+            await callback.message.edit_text("✅ Твой ход принят. Ожидаем выбор соперника…")
+            other_id = opponent_id if is_challenger else challenger_id
+            try:
+                await callback.bot.send_message(other_id, "⚔️ Соперник уже сделал ход. Твой выход!")
+            except Exception:
+                pass
+            return
+
+        if challenger_move == opponent_move:
+            result = "🤝 НИЧЬЯ!"
+            challenger_reward = reward(challenger_id, xp=5, game=True)
+            opponent_reward = reward(opponent_id, xp=5, game=True)
+            challenger_text = "🤝 Ничья! +5 XP за участие." + achievement_text(challenger_reward)
+            opponent_text = "🤝 Ничья! +5 XP за участие." + achievement_text(opponent_reward)
+        elif (challenger_move, opponent_move) in DUEL_WINS:
+            result = f"🏆 ПОБЕДИЛ ИГРОК {challenger_id}!"
+            c_reward = reward(challenger_id, points=30, coins=15, xp=20, game=True, win=True)
+            o_reward = reward(opponent_id, xp=5, game=True)
+            challenger_text = "🏆 Ты победил! +30 баллов · +15 монет · +20 XP" + achievement_text(c_reward)
+            opponent_text = "😅 В этот раз победил соперник. +5 XP за участие." + achievement_text(o_reward)
+        else:
+            result = f"🏆 ПОБЕДИЛ ИГРОК {opponent_id}!"
+            o_reward = reward(opponent_id, points=30, coins=15, xp=20, game=True, win=True)
+            c_reward = reward(challenger_id, xp=5, game=True)
+            opponent_text = "🏆 Ты победил! +30 баллов · +15 монет · +20 XP" + achievement_text(o_reward)
+            challenger_text = "😅 В этот раз победил соперник. +5 XP за участие." + achievement_text(c_reward)
+
+        final_text = (
+            f"⚔️ ДУЭЛЬ ЗАВЕРШЕНА!\n\n"
+            f"Игрок {challenger_id}: {DUEL_MOVES[challenger_move]}\n"
+            f"Игрок {opponent_id}: {DUEL_MOVES[opponent_move]}\n\n{result}"
+        )
+        await callback.answer("Дуэль завершена!")
+        for player_id, personal_result in (
+            (challenger_id, challenger_text), (opponent_id, opponent_text)
+        ):
+            try:
+                await callback.bot.send_message(player_id, final_text + "\n\n" + personal_result)
+            except Exception:
+                pass
+        try:
+            await callback.message.edit_text("⚔️ Твой ход принят. Дуэль завершена! Результат отправлен обоим игрокам.")
+        except Exception:
+            pass
         return
 
     await callback.answer("Неизвестное действие.", show_alert=True)
