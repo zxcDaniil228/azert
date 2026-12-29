@@ -339,6 +339,41 @@ DAILY_TASKS = [
 ]
 DAILY_ALL_REWARD = (100, 50)
 
+# Награды за серию ежедневных бонусов; цикл повторяется каждые 7 дней.
+BONUS_STREAK_REWARDS = {
+    1: (0, 10), 2: (0, 15), 3: (0, 20), 4: (0, 25),
+    5: (0, 30), 6: (0, 40), 7: (50, 100),
+}
+
+
+def bonus_streak_reward(streak):
+    day = ((max(1, streak) - 1) % 7) + 1
+    return day, BONUS_STREAK_REWARDS[day]
+
+
+def bonus_streak_text(user_id):
+    with db() as con:
+        row = con.execute("SELECT last_bonus, bonus_streak FROM users WHERE user_id=?", (user_id,)).fetchone()
+    last_bonus, streak = row if row else (None, 0)
+    today = date.today()
+    last_date = date.fromisoformat(last_bonus) if last_bonus else None
+    if last_date == today:
+        current_day = ((max(1, streak) - 1) % 7) + 1
+        status = "✅ Сегодняшний бонус уже получен"
+    elif last_date == today - timedelta(days=1):
+        current_day = (streak % 7) + 1
+        status = "🎁 Забери бонус сегодня, чтобы продолжить серию"
+    else:
+        current_day = 1
+        status = "🔥 Начни новую серию сегодня"
+    lines = ["🎁 СЕРИЯ ЕЖЕДНЕВНЫХ НАГРАД AZERT", "", status, ""]
+    for day, (points, coins) in BONUS_STREAK_REWARDS.items():
+        marker = "👉" if day == current_day else ("✅" if day < current_day and last_date and last_date >= today - timedelta(days=1) else "▫️")
+        reward = f"+{coins} монет" + (f" и +{points} баллов" if points else "")
+        lines.append(f"{marker} День {day}: {reward}")
+    lines.extend(["", "Если пропустить целый день, серия начнётся заново.", "После 7-го дня цикл наград повторяется."])
+    return "\n".join(lines)
+
 
 def ensure_daily_row(user_id):
     today = date.today().isoformat()
@@ -419,9 +454,13 @@ def claim_bonus(user_id):
             con.execute("UPDATE users SET bonus_streak=bonus_streak+1 WHERE user_id=?", (user_id,))
         else:
             con.execute("UPDATE users SET bonus_streak=1 WHERE user_id=?", (user_id,))
-        con.execute("""UPDATE users SET points=points+20, coins=coins+10, xp=xp+15,
-            last_bonus=?, bonus_total=bonus_total+1 WHERE user_id=?""", (today_s, user_id))
-    add_daily_progress(user_id, points=20, bonus=1)
+        streak_row = con.execute("SELECT bonus_streak FROM users WHERE user_id=?", (user_id,)).fetchone()
+        streak = streak_row[0] if streak_row else 1
+        streak_day, (extra_points, extra_coins) = bonus_streak_reward(streak)
+        con.execute("""UPDATE users SET points=points+?, coins=coins+?, xp=xp+15,
+            last_bonus=?, bonus_total=bonus_total+1 WHERE user_id=?""",
+            (20 + extra_points, 10 + extra_coins, today_s, user_id))
+    add_daily_progress(user_id, points=20 + extra_points, bonus=1)
     level_notifications = grant_level_rewards(user_id, old_xp, old_xp + 15)
     return True, level_notifications
 
@@ -431,7 +470,7 @@ def keyboard():
         [KeyboardButton(text="🎮 Игры")],
         [KeyboardButton(text="👤 Мой профиль"), KeyboardButton(text="🏆 Рейтинг")],
         [KeyboardButton(text="🛒 Магазин"), KeyboardButton(text="🎒 Инвентарь")],
-        [KeyboardButton(text="🎁 Ежедневный бонус")],
+        [KeyboardButton(text="🎁 Ежедневный бонус"), KeyboardButton(text="🎁 Серия наград")],
         [KeyboardButton(text="📜 Ежедневные задания")],
         [KeyboardButton(text="🏅 Достижения")]
     ], resize_keyboard=True)
@@ -557,9 +596,24 @@ async def bonus(message: Message):
     if bonus_result:
         _, level_notifications = bonus_result
         unlocked = check_achievements(user_id) + level_notifications
-        await message.answer("🎁 Ежедневный бонус получен!\n\n+20 баллов\n+10 монет\n+15 XP" + achievement_text(unlocked))
+        user = get_user(user_id)
+        streak = user[5]
+        streak_day, (extra_points, extra_coins) = bonus_streak_reward(streak)
+        await message.answer(
+            f"🎁 Ежедневный бонус получен!\n🔥 Серия: {streak} дн. · День {streak_day}/7\n\n"
+            f"Базовая награда: +20 баллов, +10 монет, +15 XP\n"
+            f"Награда серии: +{extra_points} баллов, +{extra_coins} монет"
+            + achievement_text(unlocked)
+        )
     else:
         await message.answer("Ты уже забрал сегодняшний бонус. Возвращайся завтра!")
+
+
+@dp.message(F.text == "🎁 Серия наград")
+async def bonus_streak_screen(message: Message):
+    user_id = message.from_user.id
+    ensure_user(user_id, message.from_user.username or message.from_user.full_name)
+    await message.answer(bonus_streak_text(user_id))
 
 
 @dp.message(F.text == "📜 Ежедневные задания")
