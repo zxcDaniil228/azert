@@ -148,6 +148,12 @@ def init_db():
             all_claimed INTEGER NOT NULL DEFAULT 0,
             PRIMARY KEY (user_id, task_date)
         )""")
+        con.execute("""CREATE TABLE IF NOT EXISTS level_rewards (
+            user_id INTEGER NOT NULL,
+            level INTEGER NOT NULL,
+            claimed_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (user_id, level)
+        )""")
 
 
 def ensure_user(user_id, username):
@@ -165,6 +171,39 @@ def get_user(user_id):
 
 def level_from_xp(xp):
     return xp // 100 + 1
+
+
+LEVEL_REWARDS = {
+    2: (0, 20),
+    3: (20, 30),
+    5: (50, 50),
+    10: (100, 100),
+    15: (150, 150),
+    20: (250, 250),
+}
+
+
+def grant_level_rewards(user_id, old_xp, new_xp):
+    """Выдаёт награды за новые уровни ровно один раз."""
+    old_level = level_from_xp(old_xp)
+    new_level = level_from_xp(new_xp)
+    granted = []
+    with db() as con:
+        for level, (points, coins) in LEVEL_REWARDS.items():
+            if old_level < level <= new_level:
+                cur = con.execute(
+                    "INSERT OR IGNORE INTO level_rewards(user_id, level) VALUES (?, ?)",
+                    (user_id, level)
+                )
+                if cur.rowcount:
+                    con.execute(
+                        "UPDATE users SET points=points+?, coins=coins+? WHERE user_id=?",
+                        (points, coins, user_id)
+                    )
+                    granted.append(
+                        (f"🚀 Новый уровень: {level}", f"+{points} баллов и +{coins} монет", "level_reward")
+                    )
+    return granted
 
 
 def achievement_count(user_id):
@@ -263,17 +302,26 @@ def check_achievements(user_id):
 def achievement_text(unlocked):
     if not unlocked:
         return ""
-    lines = [f"{name} — {RARITY_NAMES.get(rarity, rarity)}" for name, rarity in unlocked]
-    return "\n\n🏅 НОВОЕ ДОСТИЖЕНИЕ!\n" + "\n".join(lines)
+    lines = []
+    for name, detail, rarity in unlocked:
+        if rarity == "level_reward":
+            lines.append(f"{name}!\n🎁 Награда за уровень: {detail}")
+        else:
+            lines.append(f"{name} — {RARITY_NAMES.get(rarity, rarity)}")
+    return "\n\n🏅 НОВОЕ ДОСТИЖЕНИЕ / НАГРАДА!\n" + "\n".join(lines)
 
 
 def reward(user_id, points=0, coins=0, xp=0, game=False, win=False):
+    user = get_user(user_id)
+    old_xp = user[2] if user else 0
     with db() as con:
         con.execute("""UPDATE users SET points=points+?, coins=coins+?, xp=xp+?,
             games=games+?, wins=wins+? WHERE user_id=?""",
             (points, coins, xp, int(game), int(win), user_id))
+    new_xp = old_xp + xp
+    level_notifications = grant_level_rewards(user_id, old_xp, new_xp)
     add_daily_progress(user_id, games=int(game), wins=int(win), points=points)
-    return check_achievements(user_id)
+    return check_achievements(user_id) + level_notifications
 
 
 
@@ -357,9 +405,10 @@ def claim_bonus(user_id):
     today = date.today()
     today_s = today.isoformat()
     with db() as con:
-        row = con.execute("SELECT last_bonus FROM users WHERE user_id=?", (user_id,)).fetchone()
+        row = con.execute("SELECT last_bonus, xp FROM users WHERE user_id=?", (user_id,)).fetchone()
         if row and row[0] == today_s:
             return False
+        old_xp = row[1] if row else 0
         previous = date.fromisoformat(row[0]) if row and row[0] else None
         if previous == today - timedelta(days=1):
             con.execute("UPDATE users SET bonus_streak=bonus_streak+1 WHERE user_id=?", (user_id,))
@@ -368,7 +417,8 @@ def claim_bonus(user_id):
         con.execute("""UPDATE users SET points=points+20, coins=coins+10, xp=xp+15,
             last_bonus=?, bonus_total=bonus_total+1 WHERE user_id=?""", (today_s, user_id))
     add_daily_progress(user_id, points=20, bonus=1)
-    return True
+    level_notifications = grant_level_rewards(user_id, old_xp, old_xp + 15)
+    return True, level_notifications
 
 
 def keyboard():
@@ -498,8 +548,10 @@ async def shop_callback(callback: CallbackQuery):
 async def bonus(message: Message):
     user_id = message.from_user.id
     ensure_user(user_id, message.from_user.username or message.from_user.full_name)
-    if claim_bonus(user_id):
-        unlocked = check_achievements(user_id)
+    bonus_result = claim_bonus(user_id)
+    if bonus_result:
+        _, level_notifications = bonus_result
+        unlocked = check_achievements(user_id) + level_notifications
         await message.answer("🎁 Ежедневный бонус получен!\n\n+20 баллов\n+10 монет\n+15 XP" + achievement_text(unlocked))
     else:
         await message.answer("Ты уже забрал сегодняшний бонус. Возвращайся завтра!")
