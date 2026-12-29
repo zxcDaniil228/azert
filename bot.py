@@ -3,19 +3,15 @@ import os
 import random
 import sqlite3
 import asyncio
-from datetime import date
+from datetime import date, datetime, timedelta
 
 from aiogram import Bot, Dispatcher, F
 from aiogram.filters import CommandStart, Command
-from aiogram.types import (
-    Message, CallbackQuery, ReplyKeyboardMarkup,
-    KeyboardButton, InlineKeyboardMarkup, InlineKeyboardButton
-)
+from aiogram.types import Message, CallbackQuery, ReplyKeyboardMarkup, KeyboardButton, InlineKeyboardMarkup, InlineKeyboardButton
 
 TOKEN = os.getenv("BOT_TOKEN")
 if not TOKEN:
     raise RuntimeError("Не задана переменная окружения BOT_TOKEN")
-
 DB_PATH = os.getenv("DB_PATH", "azert.sqlite3")
 
 QUESTIONS = [
@@ -33,13 +29,72 @@ QUESTIONS = [
     ("Сколько будет 9 × 9?", ["72", "81", "99"], 1),
 ]
 
+# 50 достижений. Секретные не показываются до разблокировки.
 ACHIEVEMENTS = {
-    "first_game": ("🎮 Первый шаг", "Сыграй в первую игру"),
-    "ten_games": ("🔥 Игрок", "Сыграй 10 игр"),
-    "hundred_points": ("⭐ Первая сотня", "Набери 100 баллов"),
-    "thousand_points": ("🏆 Тысячник", "Набери 1000 баллов"),
-    "level_five": ("🚀 Опытный", "Достигни 5 уровня"),
-    "rich": ("🪙 Богач", "Собери 100 монет"),
+    # Игры
+    "first_game": ("🎮 Первый шаг", "Сыграй в первую игру", "common", "games", 1, False),
+    "games_5": ("🕹️ Разминка", "Сыграй 5 игр", "common", "games", 5, False),
+    "ten_games": ("🔥 Игрок", "Сыграй 10 игр", "common", "games", 10, False),
+    "games_25": ("💪 Завсегдатай", "Сыграй 25 игр", "rare", "games", 25, False),
+    "games_50": ("🎯 Серьёзный игрок", "Сыграй 50 игр", "rare", "games", 50, False),
+    "games_100": ("👑 Ветеран", "Сыграй 100 игр", "epic", "games", 100, False),
+    "games_250": ("💎 Игровая машина", "Сыграй 250 игр", "epic", "games", 250, False),
+    "games_500": ("🌌 Легенда AZERT", "Сыграй 500 игр", "legendary", "games", 500, False),
+    "games_1000": ("♾️ Бессмертный игрок", "Сыграй 1000 игр", "legendary", "games", 1000, True),
+    "games_2000": ("🪐 За гранью", "Сыграй 2000 игр", "mythic", "games", 2000, True),
+    # Баллы
+    "hundred_points": ("⭐ Первая сотня", "Набери 100 баллов", "common", "points", 100, False),
+    "points_250": ("✨ Начинающий чемпион", "Набери 250 баллов", "common", "points", 250, False),
+    "points_500": ("🌟 Полтысячи", "Набери 500 баллов", "rare", "points", 500, False),
+    "thousand_points": ("🏆 Тысячник", "Набери 1000 баллов", "rare", "points", 1000, False),
+    "points_2500": ("🥇 Золотой запас", "Набери 2500 баллов", "epic", "points", 2500, False),
+    "points_5000": ("🚀 Пять тысяч", "Набери 5000 баллов", "epic", "points", 5000, False),
+    "points_10000": ("💠 Десять тысяч", "Набери 10000 баллов", "legendary", "points", 10000, False),
+    "points_25000": ("🌠 Космический счёт", "Набери 25000 баллов", "mythic", "points", 25000, True),
+    # Опыт и уровни
+    "xp_100": ("📘 Ученик", "Получи 100 XP", "common", "xp", 100, False),
+    "xp_500": ("📗 Практик", "Получи 500 XP", "rare", "xp", 500, False),
+    "xp_1000": ("📙 Знаток", "Получи 1000 XP", "rare", "xp", 1000, False),
+    "xp_2500": ("📕 Эксперт", "Получи 2500 XP", "epic", "xp", 2500, False),
+    "xp_5000": ("🧠 Гений", "Получи 5000 XP", "legendary", "xp", 5000, False),
+    "level_five": ("🚀 Опытный", "Достигни 5 уровня", "rare", "level", 5, False),
+    "level_10": ("⚡ Мастер", "Достигни 10 уровня", "epic", "level", 10, False),
+    "level_15": ("🌋 Грандмастер", "Достигни 15 уровня", "epic", "level", 15, False),
+    "level_20": ("👑 Абсолют", "Достигни 20 уровня", "legendary", "level", 20, False),
+    "level_30": ("🛸 Вне системы", "Достигни 30 уровня", "mythic", "level", 30, True),
+    # Монеты
+    "rich": ("🪙 Богач", "Собери 100 монет", "common", "coins", 100, False),
+    "coins_250": ("💵 Копилка", "Собери 250 монет", "common", "coins", 250, False),
+    "coins_500": ("💰 Капитал", "Собери 500 монет", "rare", "coins", 500, False),
+    "coins_1000": ("🤑 Магнат", "Собери 1000 монет", "epic", "coins", 1000, False),
+    "coins_2500": ("🏦 Казначей", "Собери 2500 монет", "legendary", "coins", 2500, False),
+    "coins_5000": ("💎 Золотая жила", "Собери 5000 монет", "mythic", "coins", 5000, True),
+    # Ежедневные бонусы
+    "first_bonus": ("🎁 Первый подарок", "Забери ежедневный бонус", "common", "bonus_total", 1, False),
+    "bonus_streak_3": ("🌅 Три дня подряд", "Забирай бонус 3 дня подряд", "common", "bonus_streak", 3, False),
+    "bonus_streak_7": ("📅 Неделя привычки", "Забирай бонус 7 дней подряд", "rare", "bonus_streak", 7, False),
+    "bonus_streak_14": ("🗓️ Две недели", "Забирай бонус 14 дней подряд", "epic", "bonus_streak", 14, False),
+    "bonus_streak_30": ("☀️ Месяц с AZERT", "Забирай бонус 30 дней подряд", "legendary", "bonus_streak", 30, True),
+    "bonus_streak_100": ("🌞 Солнечная серия", "Забирай бонус 100 дней подряд", "mythic", "bonus_streak", 100, True),
+    # Победы
+    "first_win": ("🏅 Первая победа", "Победи в первой игре", "common", "wins", 1, False),
+    "wins_10": ("🥉 Десять побед", "Одержи 10 побед", "rare", "wins", 10, False),
+    "wins_25": ("🥈 Победная серия", "Одержи 25 побед", "rare", "wins", 25, False),
+    "wins_50": ("🥇 Полсотни побед", "Одержи 50 побед", "epic", "wins", 50, False),
+    "wins_100": ("🏆 Сотня побед", "Одержи 100 побед", "legendary", "wins", 100, False),
+    # Коллекция
+    "collector_5": ("🧩 Коллекционер", "Открой 5 достижений", "rare", "achievement_count", 5, False),
+    "collector_10": ("🎖️ Охотник за наградами", "Открой 10 достижений", "epic", "achievement_count", 10, False),
+    "collector_25": ("💫 Большая коллекция", "Открой 25 достижений", "legendary", "achievement_count", 25, False),
+    "collector_40": ("🌌 Архивариус", "Открой 40 достижений", "mythic", "achievement_count", 40, True),
+    # Секретные
+    "secret_night_owl": ("🦉 Ночная сова", "Секретное достижение", "secret", "secret_night_owl", 1, True),
+    "secret_lucky": ("🍀 Удача любит смелых", "Секретное достижение", "secret", "secret_lucky", 1, True),
+}
+
+RARITY_NAMES = {
+    "common": "Обычные", "rare": "Редкие", "epic": "Эпические",
+    "legendary": "Легендарные", "mythic": "Мифические", "secret": "Секретные"
 }
 
 active = {}
@@ -52,207 +107,149 @@ def db():
 
 def init_db():
     with db() as con:
-        con.execute("""
-            CREATE TABLE IF NOT EXISTS users (
-                user_id INTEGER PRIMARY KEY,
-                username TEXT,
-                points INTEGER NOT NULL DEFAULT 0,
-                last_bonus TEXT
-            )
-        """)
-
-        columns = {
-            row[1] for row in con.execute("PRAGMA table_info(users)")
+        con.execute("""CREATE TABLE IF NOT EXISTS users (
+            user_id INTEGER PRIMARY KEY, username TEXT, points INTEGER NOT NULL DEFAULT 0,
+            last_bonus TEXT)""")
+        columns = {row[1] for row in con.execute("PRAGMA table_info(users)")}
+        additions = {
+            "coins": "INTEGER DEFAULT 0", "xp": "INTEGER DEFAULT 0", "games": "INTEGER DEFAULT 0",
+            "wins": "INTEGER DEFAULT 0", "bonus_streak": "INTEGER DEFAULT 0",
+            "bonus_total": "INTEGER DEFAULT 0"
         }
-
-        if "coins" not in columns:
-            con.execute("ALTER TABLE users ADD COLUMN coins INTEGER DEFAULT 0")
-        if "xp" not in columns:
-            con.execute("ALTER TABLE users ADD COLUMN xp INTEGER DEFAULT 0")
-        if "games" not in columns:
-            con.execute("ALTER TABLE users ADD COLUMN games INTEGER DEFAULT 0")
-
-        con.execute("""
-            CREATE TABLE IF NOT EXISTS achievements (
-                user_id INTEGER,
-                achievement TEXT,
-                PRIMARY KEY (user_id, achievement)
-            )
-        """)
+        for column, definition in additions.items():
+            if column not in columns:
+                con.execute(f"ALTER TABLE users ADD COLUMN {column} {definition}")
+        con.execute("""CREATE TABLE IF NOT EXISTS achievements (
+            user_id INTEGER, achievement TEXT, unlocked_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (user_id, achievement))""")
+        ach_cols = {row[1] for row in con.execute("PRAGMA table_info(achievements)")}
+        if "unlocked_at" not in ach_cols:
+            con.execute("ALTER TABLE achievements ADD COLUMN unlocked_at TEXT")
 
 
 def ensure_user(user_id, username):
     with db() as con:
-        con.execute(
-            """INSERT INTO users(user_id, username)
-            VALUES(?, ?)
+        con.execute("""INSERT INTO users(user_id, username) VALUES(?, ?)
             ON CONFLICT(user_id) DO UPDATE SET username=excluded.username""",
-            (user_id, username or "Игрок")
-        )
+            (user_id, username or "Игрок"))
 
 
 def get_user(user_id):
     with db() as con:
-        return con.execute(
-            "SELECT points, coins, xp, games FROM users WHERE user_id=?",
-            (user_id,)
-        ).fetchone()
+        return con.execute("""SELECT points, coins, xp, games, wins, bonus_streak, bonus_total
+            FROM users WHERE user_id=?""", (user_id,)).fetchone()
 
 
 def level_from_xp(xp):
     return xp // 100 + 1
 
 
-def reward(user_id, points=0, coins=0, xp=0, game=False):
+def achievement_count(user_id):
     with db() as con:
-        con.execute("""
-            UPDATE users
-            SET points=points+?,
-                coins=coins+?,
-                xp=xp+?,
-                games=games+?
-            WHERE user_id=?
-        """, (points, coins, xp, int(game), user_id))
-
-    return check_achievements(user_id)
+        return con.execute("SELECT COUNT(*) FROM achievements WHERE user_id=?", (user_id,)).fetchone()[0]
 
 
 def check_achievements(user_id):
     user = get_user(user_id)
     if not user:
         return []
-
-    points, coins, xp, games = user
-    level = level_from_xp(xp)
-
-    conditions = {
-        "first_game": games >= 1,
-        "ten_games": games >= 10,
-        "hundred_points": points >= 100,
-        "thousand_points": points >= 1000,
-        "level_five": level >= 5,
-        "rich": coins >= 100,
+    points, coins, xp, games, wins, bonus_streak, bonus_total = user
+    values = {
+        "games": games, "points": points, "coins": coins, "xp": xp,
+        "level": level_from_xp(xp), "wins": wins, "bonus_streak": bonus_streak,
+        "bonus_total": bonus_total, "achievement_count": achievement_count(user_id),
+        "secret_night_owl": int(0 <= datetime.now().hour <= 4),
+        "secret_lucky": int(wins >= 7)
     }
-
-    unlocked = []
-
+    newly_unlocked = []
     with db() as con:
-        for key, condition in conditions.items():
-            if condition:
-                cursor = con.execute(
-                    "INSERT OR IGNORE INTO achievements VALUES (?, ?)",
+        for key, (name, description, rarity, metric, target, hidden) in ACHIEVEMENTS.items():
+            if metric in values and values[metric] >= target:
+                cur = con.execute(
+                    "INSERT OR IGNORE INTO achievements(user_id, achievement) VALUES (?, ?)",
                     (user_id, key)
                 )
-                if cursor.rowcount:
-                    unlocked.append(ACHIEVEMENTS[key][0])
-
-    return unlocked
+                if cur.rowcount:
+                    newly_unlocked.append((name, rarity))
+    return newly_unlocked
 
 
 def achievement_text(unlocked):
     if not unlocked:
         return ""
-    return "\n\n🏅 Новое достижение:\n" + "\n".join(unlocked)
+    lines = [f"{name} — {RARITY_NAMES.get(rarity, rarity)}" for name, rarity in unlocked]
+    return "\n\n🏅 НОВОЕ ДОСТИЖЕНИЕ!\n" + "\n".join(lines)
+
+
+def reward(user_id, points=0, coins=0, xp=0, game=False, win=False):
+    with db() as con:
+        con.execute("""UPDATE users SET points=points+?, coins=coins+?, xp=xp+?,
+            games=games+?, wins=wins+? WHERE user_id=?""",
+            (points, coins, xp, int(game), int(win), user_id))
+    return check_achievements(user_id)
 
 
 def leaderboard():
     with db() as con:
-        return con.execute(
-            "SELECT username, points FROM users ORDER BY points DESC LIMIT 10"
-        ).fetchall()
+        return con.execute("SELECT username, points FROM users ORDER BY points DESC LIMIT 10").fetchall()
 
 
 def claim_bonus(user_id):
-    today = date.today().isoformat()
+    today = date.today()
+    today_s = today.isoformat()
     with db() as con:
-        row = con.execute(
-            "SELECT last_bonus FROM users WHERE user_id=?",
-            (user_id,)
-        ).fetchone()
-
-        if row and row[0] == today:
+        row = con.execute("SELECT last_bonus FROM users WHERE user_id=?", (user_id,)).fetchone()
+        if row and row[0] == today_s:
             return False
-
-        con.execute("""
-            UPDATE users
-            SET points=points+20,
-                coins=coins+10,
-                xp=xp+15,
-                last_bonus=?
-            WHERE user_id=?
-        """, (today, user_id))
-
+        previous = date.fromisoformat(row[0]) if row and row[0] else None
+        if previous == today - timedelta(days=1):
+            con.execute("UPDATE users SET bonus_streak=bonus_streak+1 WHERE user_id=?", (user_id,))
+        else:
+            con.execute("UPDATE users SET bonus_streak=1 WHERE user_id=?", (user_id,))
+        con.execute("""UPDATE users SET points=points+20, coins=coins+10, xp=xp+15,
+            last_bonus=?, bonus_total=bonus_total+1 WHERE user_id=?""", (today_s, user_id))
         return True
 
 
 def keyboard():
-    return ReplyKeyboardMarkup(
-        keyboard=[
-            [KeyboardButton(text="🎮 Игры")],
-            [KeyboardButton(text="👤 Мой профиль"),
-             KeyboardButton(text="🏆 Рейтинг")],
-            [KeyboardButton(text="🛒 Магазин"),
-             KeyboardButton(text="🎁 Ежедневный бонус")],
-            [KeyboardButton(text="🏅 Достижения")]
-        ],
-        resize_keyboard=True
-    )
+    return ReplyKeyboardMarkup(keyboard=[
+        [KeyboardButton(text="🎮 Игры")],
+        [KeyboardButton(text="👤 Мой профиль"), KeyboardButton(text="🏆 Рейтинг")],
+        [KeyboardButton(text="🛒 Магазин"), KeyboardButton(text="🎁 Ежедневный бонус")],
+        [KeyboardButton(text="🏅 Достижения")]
+    ], resize_keyboard=True)
+
+
 def games_keyboard():
-    return ReplyKeyboardMarkup(
-        keyboard=[
-            [KeyboardButton(text="🎯 Угадай число")],
-            [KeyboardButton(text="🎮 Викторина")],
-            [KeyboardButton(text="🔤 Угадай слово")],
-            [KeyboardButton(text="✊ Камень, ножницы, бумага")],
-            [KeyboardButton(text="🧮 Математический спринт")],
-            [KeyboardButton(text="🧠 Найди пару")],
-            [KeyboardButton(text="❓ Загадки")],
-            [KeyboardButton(text="🍀 Удача дня")],
-            [KeyboardButton(text="🔠 Перемешанные буквы")],
-            [KeyboardButton(text="📈 Больше или меньше")],
-            [KeyboardButton(text="⬅️ Главное меню")]
-        ],
-        resize_keyboard=True
-    )
+    return ReplyKeyboardMarkup(keyboard=[
+        [KeyboardButton(text="🎯 Угадай число")], [KeyboardButton(text="🎮 Викторина")],
+        [KeyboardButton(text="🔤 Угадай слово")], [KeyboardButton(text="✊ Камень, ножницы, бумага")],
+        [KeyboardButton(text="🧮 Математический спринт")], [KeyboardButton(text="🧠 Найди пару")],
+        [KeyboardButton(text="❓ Загадки")], [KeyboardButton(text="🍀 Удача дня")],
+        [KeyboardButton(text="🔠 Перемешанные буквы")], [KeyboardButton(text="📈 Больше или меньше")],
+        [KeyboardButton(text="⬅️ Главное меню")]
+    ], resize_keyboard=True)
+
+
 @dp.message(F.text == "🎮 Игры")
 async def open_games(message: Message):
-    await message.answer(
-        "🎮 AZERT — ВЫБИРАЙ ИГРУ!\n\n"
-        "Выбери одну из 10 игр и получай награды!",
-        reply_markup=games_keyboard()
-    )
+    await message.answer("🎮 AZERT — ВЫБИРАЙ ИГРУ!\n\nВыбери одну из 10 игр и получай награды!", reply_markup=games_keyboard())
 
 
 @dp.message(F.text == "⬅️ Главное меню")
 async def back_to_main(message: Message):
-    await message.answer(
-        "🏠 Главное меню AZERT",
-        reply_markup=keyboard()
-    )
-    
+    await message.answer("🏠 Главное меню AZERT", reply_markup=keyboard())
+
+
 @dp.message(CommandStart())
 async def start(message: Message):
-    ensure_user(
-        message.from_user.id,
-        message.from_user.username or message.from_user.full_name
-    )
-    await message.answer(
-        "🔥 Добро пожаловать в AZERT!\n\n"
-        "Играй, зарабатывай баллы и монеты, "
-        "получай опыт и открывай достижения!\n\n"
-        "Выбирай игру 👇",
-        reply_markup=keyboard()
-    )
+    ensure_user(message.from_user.id, message.from_user.username or message.from_user.full_name)
+    await message.answer("🔥 Добро пожаловать в AZERT!\n\nИграй, зарабатывай баллы и монеты, получай опыт и открывай достижения!\n\nВыбирай игру 👇", reply_markup=keyboard())
 
 
 @dp.message(Command("help"))
 async def help_cmd(message: Message):
-    await message.answer(
-        "Команды:\n"
-        "/start — главное меню\n"
-        "/me — профиль\n"
-        "/top — рейтинг"
-    )
+    await message.answer("Команды:\n/start — главное меню\n/me — профиль\n/top — рейтинг")
 
 
 @dp.message(Command("me"))
@@ -260,18 +257,17 @@ async def help_cmd(message: Message):
 async def profile(message: Message):
     user_id = message.from_user.id
     ensure_user(user_id, message.from_user.username or message.from_user.full_name)
-    points, coins, xp, games = get_user(user_id)
+    points, coins, xp, games, wins, streak, bonus_total = get_user(user_id)
     level = level_from_xp(xp)
+    count = achievement_count(user_id)
+    total = len(ACHIEVEMENTS)
     next_level = 100 - xp % 100
-
     await message.answer(
         "👤 ТВОЙ ПРОФИЛЬ AZERT\n\n"
-        f"⭐ Баллы: {points}\n"
-        f"🪙 Монеты: {coins}\n"
-        f"✨ Опыт: {xp} XP\n"
-        f"🚀 Уровень: {level}\n"
-        f"📈 До следующего уровня: {next_level} XP\n"
-        f"🎮 Сыграно игр: {games}"
+        f"⭐ Баллы: {points}\n🪙 Монеты: {coins}\n✨ Опыт: {xp} XP\n"
+        f"🚀 Уровень: {level}\n📈 До следующего уровня: {next_level} XP\n"
+        f"🎮 Сыграно игр: {games}\n🏆 Побед: {wins}\n"
+        f"🎁 Серия бонусов: {streak} дн.\n🏅 Достижения: {count}/{total} ({count * 100 // total}%)"
     )
 
 
@@ -282,11 +278,9 @@ async def top(message: Message):
     if not rows:
         await message.answer("Пока рейтинг пуст.")
         return
-
     result = "🏆 ТОП-10 ИГРОКОВ AZERT\n\n"
     for i, (name, points) in enumerate(rows, 1):
         result += f"{i}. {name}: {points} баллов\n"
-
     await message.answer(result)
 
 
@@ -294,14 +288,9 @@ async def top(message: Message):
 async def bonus(message: Message):
     user_id = message.from_user.id
     ensure_user(user_id, message.from_user.username or message.from_user.full_name)
-
     if claim_bonus(user_id):
         unlocked = check_achievements(user_id)
-        await message.answer(
-            "🎁 Ежедневный бонус получен!\n\n"
-            "+20 баллов\n+10 монет\n+15 XP"
-            + achievement_text(unlocked)
-        )
+        await message.answer("🎁 Ежедневный бонус получен!\n\n+20 баллов\n+10 монет\n+15 XP" + achievement_text(unlocked))
     else:
         await message.answer("Ты уже забрал сегодняшний бонус. Возвращайся завтра!")
 
@@ -310,18 +299,9 @@ async def bonus(message: Message):
 async def quiz(message: Message):
     user_id = message.from_user.id
     ensure_user(user_id, message.from_user.username or message.from_user.full_name)
-
     question, options, correct = random.choice(QUESTIONS)
     active[user_id] = ("quiz", options, correct)
-
-    markup = InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(
-            text=option,
-            callback_data=f"quiz:{i}"
-        )]
-        for i, option in enumerate(options)
-    ])
-
+    markup = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=option, callback_data=f"quiz:{i}")] for i, option in enumerate(options)])
     await message.answer(f"❓ {question}", reply_markup=markup)
 
 
@@ -329,28 +309,17 @@ async def quiz(message: Message):
 async def answer_quiz(callback: CallbackQuery):
     user_id = callback.from_user.id
     item = active.pop(user_id, None)
-
     if not item or item[0] != "quiz":
         await callback.answer("Начни новую викторину.", show_alert=True)
         return
-
     _, options, correct = item
     chosen = int(callback.data.split(":")[1])
-
     if chosen == correct:
-        unlocked = reward(user_id, points=10, coins=5, xp=10, game=True)
-        await callback.message.edit_text(
-            "✅ Правильно!\n\n+10 баллов\n+5 монет\n+10 XP"
-            + achievement_text(unlocked)
-        )
+        unlocked = reward(user_id, points=10, coins=5, xp=10, game=True, win=True)
+        await callback.message.edit_text("✅ Правильно!\n\n+10 баллов\n+5 монет\n+10 XP" + achievement_text(unlocked))
     else:
         unlocked = reward(user_id, xp=3, game=True)
-        await callback.message.edit_text(
-            f"❌ Неверно.\nПравильный ответ: {options[correct]}.\n\n"
-            "+3 XP за участие."
-            + achievement_text(unlocked)
-        )
-
+        await callback.message.edit_text(f"❌ Неверно.\nПравильный ответ: {options[correct]}.\n\n+3 XP за участие." + achievement_text(unlocked))
     await callback.answer()
 
 
@@ -358,48 +327,27 @@ async def answer_quiz(callback: CallbackQuery):
 async def guess_game(message: Message):
     user_id = message.from_user.id
     ensure_user(user_id, message.from_user.username or message.from_user.full_name)
-
     number = random.randint(1, 5)
     active[user_id] = ("guess", number)
-
-    buttons = [
-        [InlineKeyboardButton(text=str(i), callback_data=f"guess:{i}")
-         for i in range(1, 6)]
-    ]
-
-    await message.answer(
-        "🎯 Я загадал число от 1 до 5.\nПопробуй угадать!",
-        reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons)
-    )
+    buttons = [[InlineKeyboardButton(text=str(i), callback_data=f"guess:{i}") for i in range(1, 6)]]
+    await message.answer("🎯 Я загадал число от 1 до 5.\nПопробуй угадать!", reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
 
 
 @dp.callback_query(F.data.startswith("guess:"))
 async def guess_answer(callback: CallbackQuery):
     user_id = callback.from_user.id
     item = active.pop(user_id, None)
-
     if not item or item[0] != "guess":
         await callback.answer("Начни новую игру.", show_alert=True)
         return
-
     number = item[1]
     chosen = int(callback.data.split(":")[1])
-
     if chosen == number:
-        unlocked = reward(user_id, points=20, coins=10, xp=20, game=True)
-        await callback.message.edit_text(
-            f"🎉 Ты угадал! Это было число {number}!\n\n"
-            "+20 баллов\n+10 монет\n+20 XP"
-            + achievement_text(unlocked)
-        )
+        unlocked = reward(user_id, points=20, coins=10, xp=20, game=True, win=True)
+        await callback.message.edit_text(f"🎉 Ты угадал! Это было число {number}!\n\n+20 баллов\n+10 монет\n+20 XP" + achievement_text(unlocked))
     else:
         unlocked = reward(user_id, xp=5, game=True)
-        await callback.message.edit_text(
-            f"😅 Не угадал! Я загадал число {number}.\n\n"
-            "+5 XP за участие."
-            + achievement_text(unlocked)
-        )
-
+        await callback.message.edit_text(f"😅 Не угадал! Я загадал число {number}.\n\n+5 XP за участие." + achievement_text(unlocked))
     await callback.answer()
 
 
@@ -408,21 +356,25 @@ async def achievements(message: Message):
     user_id = message.from_user.id
     ensure_user(user_id, message.from_user.username or message.from_user.full_name)
     check_achievements(user_id)
-
     with db() as con:
-        rows = con.execute(
-            "SELECT achievement FROM achievements WHERE user_id=?",
-            (user_id,)
-        ).fetchall()
-
+        rows = con.execute("SELECT achievement FROM achievements WHERE user_id=?", (user_id,)).fetchall()
     unlocked = {row[0] for row in rows}
-    result = "🏅 ДОСТИЖЕНИЯ AZERT\n\n"
-
-    for key, (name, description) in ACHIEVEMENTS.items():
-        status = "✅" if key in unlocked else "🔒"
-        result += f"{status} {name}\n{description}\n\n"
-
-    await message.answer(result)
+    count = len(unlocked)
+    result = f"🏅 КОЛЛЕКЦИЯ ДОСТИЖЕНИЙ AZERT\nОткрыто: {count}/{len(ACHIEVEMENTS)} ({count * 100 // len(ACHIEVEMENTS)}%)\n\n"
+    for rarity in RARITY_NAMES:
+        group = [(key, data) for key, data in ACHIEVEMENTS.items() if data[2] == rarity]
+        if not group:
+            continue
+        result += f"\n{RARITY_NAMES[rarity].upper()}\n"
+        for key, (name, description, _, _, _, hidden) in group:
+            if hidden and key not in unlocked:
+                result += "🔒 ???\nСекретное достижение\n\n"
+            else:
+                status = "✅" if key in unlocked else "🔒"
+                result += f"{status} {name}\n{description}\n\n"
+    # Telegram ограничивает длину одного сообщения; делим длинную коллекцию на части.
+    for start in range(0, len(result), 3500):
+        await message.answer(result[start:start + 3500])
 
 
 async def main():
