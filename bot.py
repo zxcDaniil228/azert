@@ -2200,6 +2200,8 @@ async def duel_callback(callback: CallbackQuery):
 @dp.message()
 async def handle_text_game_answers(message: Message):
     user_id = message.from_user.id
+    if not message.text:
+        return
     with db() as con:
         duel_run = con.execute("""
             SELECT r.duel_id, r.game_key, r.streak, r.question_json
