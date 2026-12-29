@@ -303,10 +303,15 @@ def achievement_text(unlocked):
     if not unlocked:
         return ""
     lines = []
-    for name, detail, rarity in unlocked:
-        if rarity == "level_reward":
-            lines.append(f"{name}!\n🎁 Награда за уровень: {detail}")
+    for item in unlocked:
+        if len(item) == 3:
+            name, detail, rarity = item
+            if rarity == "level_reward":
+                lines.append(f"{name}!\n🎁 Награда за уровень: {detail}")
+            else:
+                lines.append(f"{name} — {RARITY_NAMES.get(rarity, rarity)}")
         else:
+            name, rarity = item
             lines.append(f"{name} — {RARITY_NAMES.get(rarity, rarity)}")
     return "\n\n🏅 НОВОЕ ДОСТИЖЕНИЕ / НАГРАДА!\n" + "\n".join(lines)
 
