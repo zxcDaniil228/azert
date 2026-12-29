@@ -217,6 +217,26 @@ def achievement_count(user_id):
         return con.execute("SELECT COUNT(*) FROM achievements WHERE user_id=?", (user_id,)).fetchone()[0]
 
 
+def player_title(user_id):
+    """Определяет титул игрока по уровню, играм, победам и достижениям."""
+    user = get_user(user_id)
+    if not user:
+        return "🌱 Новичок"
+    points, coins, xp, games, wins, streak, bonus_total = user
+    achievements = achievement_count(user_id)
+    level = level_from_xp(xp)
+
+    if achievements >= 40 or games >= 500 or level >= 20:
+        return "👑 Легенда AZERT"
+    if achievements >= 25 or wins >= 25 or level >= 10:
+        return "🏆 Чемпион"
+    if achievements >= 10 or wins >= 10 or level >= 5:
+        return "⚡ Опытный игрок"
+    if achievements >= 5 or games >= 10:
+        return "🎮 Игрок"
+    return "🌱 Новичок"
+
+
 def inventory_count(user_id, item):
     with db() as con:
         row = con.execute(
@@ -556,6 +576,7 @@ async def profile(message: Message):
     next_level = 100 - xp % 100
     await message.answer(
         "👤 ТВОЙ ПРОФИЛЬ AZERT\n\n"
+        f"👑 Титул: {player_title(user_id)}\n"
         f"⭐ Баллы: {points}\n🪙 Монеты: {coins}\n✨ Опыт: {xp} XP\n"
         f"🚀 Уровень: {level}\n📈 До следующего уровня: {next_level} XP\n"
         f"🎮 Сыграно игр: {games}\n🏆 Побед: {wins}\n"
