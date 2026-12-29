@@ -223,6 +223,18 @@ def init_db():
             created_at TEXT DEFAULT CURRENT_TIMESTAMP
         )""")
         con.execute("CREATE INDEX IF NOT EXISTS idx_duels_players ON duels(challenger_id, opponent_id, status)")
+        con.execute("""CREATE TABLE IF NOT EXISTS activity_log (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            kind TEXT NOT NULL DEFAULT 'reward',
+            game_name TEXT,
+            points INTEGER NOT NULL DEFAULT 0,
+            coins INTEGER NOT NULL DEFAULT 0,
+            xp INTEGER NOT NULL DEFAULT 0,
+            won INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )""")
+        con.execute("CREATE INDEX IF NOT EXISTS idx_activity_user_date ON activity_log(user_id, created_at)")
 
 
 def ensure_user(user_id, username):
@@ -478,13 +490,27 @@ def achievement_text(unlocked):
     return "\n\n🏅 НОВОЕ ДОСТИЖЕНИЕ / НАГРАДА!\n" + "\n".join(lines)
 
 
-def reward(user_id, points=0, coins=0, xp=0, game=False, win=False):
+def reward(user_id, points=0, coins=0, xp=0, game=False, win=False, game_name=None):
     user = get_user(user_id)
     old_xp = user[2] if user else 0
+    if not game_name:
+        session = active.get(user_id)
+        if session:
+            game_name = {
+                "quiz": "Викторина", "guess": "Угадай число", "word": "Угадай слово",
+                "rps": "Камень, ножницы, бумага", "math": "Математический спринт",
+                "memory": "Найди пару", "riddle": "Загадки", "scramble": "Перемешанные буквы",
+                "higher": "Больше или меньше"
+            }.get(session[0], session[0])
     with db() as con:
         con.execute("""UPDATE users SET points=points+?, coins=coins+?, xp=xp+?,
             games=games+?, wins=wins+? WHERE user_id=?""",
             (points, coins, xp, int(game), int(win), user_id))
+        if points or coins or xp:
+            con.execute("""INSERT INTO activity_log
+                (user_id, kind, game_name, points, coins, xp, won)
+                VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                (user_id, "game" if game else "reward", game_name, points, coins, xp, int(win)))
     new_xp = old_xp + xp
     level_notifications = grant_level_rewards(user_id, old_xp, new_xp)
     add_daily_progress(user_id, games=int(game), wins=int(win), points=points)
@@ -651,6 +677,11 @@ def claim_bonus(user_id):
                         (title, f"+{bonus_points} баллов и +{bonus_coins} монет", "special_reward")
                     )
     add_daily_progress(user_id, points=20 + extra_points, bonus=1)
+    with db() as con:
+        con.execute("""INSERT INTO activity_log
+            (user_id, kind, points, coins, xp)
+            VALUES (?, 'bonus', ?, ?, 15)""",
+            (user_id, 20 + extra_points, 10 + extra_coins))
     level_notifications = grant_level_rewards(user_id, old_xp, old_xp + 15)
     return True, milestone_notifications + level_notifications
 
@@ -709,18 +740,39 @@ async def player_statistics(message: Message):
     level = level_from_xp(xp)
     losses = max(0, games - wins)
     win_rate = (wins * 100 // games) if games else 0
+    today = date.today()
     with db() as con:
         longest_streak_row = con.execute(
-            "SELECT COALESCE(longest_streak, 0) FROM users WHERE user_id=?",
-            (user_id,)
+            "SELECT COALESCE(longest_streak, 0) FROM users WHERE user_id=?", (user_id,)
         ).fetchone()
         achievements = con.execute(
             "SELECT COUNT(*) FROM achievements WHERE user_id=?", (user_id,)
         ).fetchone()[0]
         friends = con.execute(
-            "SELECT COUNT(*) FROM friends WHERE user_low=? OR user_high=?",
-            (user_id, user_id)
+            "SELECT COUNT(*) FROM friends WHERE user_low=? OR user_high=?", (user_id, user_id)
         ).fetchone()[0]
+        periods = {}
+        for days in (7, 30):
+            since = (today - timedelta(days=days - 1)).isoformat()
+            periods[days] = con.execute("""
+                SELECT COUNT(*), COALESCE(SUM(points),0), COALESCE(SUM(xp),0),
+                       COALESCE(SUM(coins),0)
+                FROM activity_log WHERE user_id=? AND date(created_at)>=?
+            """, (user_id, since)).fetchone()
+        daily = con.execute("""
+            SELECT date(created_at), SUM(points), SUM(xp)
+            FROM activity_log WHERE user_id=? AND date(created_at)>=?
+            GROUP BY date(created_at) ORDER BY date(created_at)
+        """, (user_id, (today - timedelta(days=6)).isoformat())).fetchall()
+        game_rows = con.execute("""
+            SELECT game_name, COUNT(*), SUM(won), SUM(points), SUM(xp)
+            FROM activity_log WHERE user_id=? AND kind='game' AND game_name IS NOT NULL
+            GROUP BY game_name ORDER BY COUNT(*) DESC
+        """, (user_id,)).fetchall()
+        records = con.execute("""
+            SELECT COALESCE(MAX(points),0), COALESCE(MAX(xp),0), COALESCE(MAX(coins),0)
+            FROM activity_log WHERE user_id=?
+        """, (user_id,)).fetchone()
         duel_stats = con.execute("""
             SELECT COUNT(*),
                 COALESCE(SUM(CASE WHEN
@@ -733,18 +785,42 @@ async def player_statistics(message: Message):
                         (opponent_move='rock' AND challenger_move='scissors') OR
                         (opponent_move='scissors' AND challenger_move='paper') OR
                         (opponent_move='paper' AND challenger_move='rock')
-                    ))
-                THEN 1 ELSE 0 END), 0),
+                    )) THEN 1 ELSE 0 END), 0),
                 COALESCE(SUM(CASE WHEN challenger_move=opponent_move THEN 1 ELSE 0 END), 0)
-            FROM duels
-            WHERE status='finished' AND (challenger_id=? OR opponent_id=?)
+            FROM duels WHERE status='finished' AND (challenger_id=? OR opponent_id=?)
         """, (user_id, user_id, user_id, user_id)).fetchone()
+        recent_duels = con.execute("""
+            SELECT challenger_id, opponent_id, challenger_move, opponent_move, created_at
+            FROM duels WHERE status='finished' AND (challenger_id=? OR opponent_id=?)
+            ORDER BY created_at DESC LIMIT 5
+        """, (user_id, user_id)).fetchall()
     longest_streak = longest_streak_row[0] if longest_streak_row else 0
     duel_games, duel_wins, duel_draws = duel_stats
     duel_losses = max(0, duel_games - duel_wins - duel_draws)
-    duel_rate = (duel_wins * 100 // duel_games) if duel_games else 0
+    duel_rate = duel_wins * 100 // duel_games if duel_games else 0
     next_level = 100 - xp % 100
-    total_achievements = len(ACHIEVEMENTS)
+    daily_map = {row[0]: (row[1], row[2]) for row in daily}
+    chart = []
+    for offset in range(6, -1, -1):
+        day = (today - timedelta(days=offset)).isoformat()
+        day_points, day_xp = daily_map.get(day, (0, 0))
+        chart.append(f"{day[5:]} {'▰' * min(10, day_points // 10)} +{day_points}⭐ / +{day_xp} XP")
+    game_text = [
+        f"• {name}: {count} стартов · {won or 0} побед · +{earned_points or 0}⭐ · +{earned_xp or 0} XP"
+        for name, count, won, earned_points, earned_xp in game_rows[:10]
+    ] or ["Статистика по играм начнёт собираться после обновления."]
+    duel_text = []
+    for challenger, opponent, cmove, omove, created in recent_duels:
+        other_id = opponent if challenger == user_id else challenger
+        if cmove == omove:
+            result = "Ничья"
+        else:
+            won_by_challenger = (cmove, omove) in {("rock","scissors"),("scissors","paper"),("paper","rock")}
+            result = "Победа" if (won_by_challenger == (challenger == user_id)) else "Поражение"
+        duel_text.append(f"• {created[:16]} · соперник ID {other_id} · {result}")
+    if not duel_text:
+        duel_text = ["Завершённых дуэлей пока нет."]
+    p7, p30 = periods[7], periods[30]
     text = (
         "📊 РАСШИРЕННАЯ СТАТИСТИКА AZERT\n\n"
         "👤 ТВОИ ПОКАЗАТЕЛИ\n"
@@ -753,18 +829,23 @@ async def player_statistics(message: Message):
         "🎮 ИГРОВАЯ АКТИВНОСТЬ\n"
         f"Сыграно игр: {games}\n🏆 Побед: {wins}\n❌ Поражений: {losses}\n"
         f"📈 Процент побед: {win_rate}%\n🔥 Лучшая серия ответов: {longest_streak}\n\n"
+        "📅 ПОСЛЕДНИЕ 7 ДНЕЙ\n"
+        f"Записей: {p7[0]} · +{p7[1]} баллов · +{p7[2]} XP · +{p7[3]} монет\n\n"
+        "📅 ПОСЛЕДНИЕ 30 ДНЕЙ\n"
+        f"Записей: {p30[0]} · +{p30[1]} баллов · +{p30[2]} XP · +{p30[3]} монет\n\n"
+        "📈 ГРАФИК ПРОГРЕССА ЗА 7 ДНЕЙ\n" + "\n".join(chart) + "\n\n"
+        "🎮 СТАТИСТИКА ПО ИГРАМ\n" + "\n".join(game_text) + "\n\n"
+        "🏅 ЛИЧНЫЕ РЕКОРДЫ\n"
+        f"Максимум за одну запись: +{records[0]} баллов · +{records[1]} XP · +{records[2]} монет\n"
+        f"Лучшая серия ответов: {longest_streak}\n\n"
         "⚔️ ДУЭЛИ\n"
-        f"Всего дуэлей: {duel_games}\n🥇 Побед: {duel_wins}\n"
-        f"🤝 Ничьих: {duel_draws}\n😅 Поражений: {duel_losses}\n"
-        f"🎯 Побед в дуэлях: {duel_rate}%\n\n"
+        f"Всего: {duel_games} · 🥇 Побед: {duel_wins} · 🤝 Ничьих: {duel_draws} · 😅 Поражений: {duel_losses}\n"
+        f"🎯 Побед в дуэлях: {duel_rate}%\n" + "\n".join(duel_text) + "\n\n"
         "🎁 АКТИВНОСТЬ И КОЛЛЕКЦИЯ\n"
-        f"Ежедневных бонусов получено: {bonus_total}\n"
-        f"Текущая серия бонусов: {bonus_streak} дн.\n"
-        f"🏅 Достижения: {achievements}/{total_achievements}\n"
-        f"👥 Друзей: {friends}"
+        f"Ежедневных бонусов получено: {bonus_total}\nТекущая серия бонусов: {bonus_streak} дн.\n"
+        f"🏅 Достижения: {achievements}/{len(ACHIEVEMENTS)}\n👥 Друзей: {friends}"
     )
     await message.answer(text)
-
 
 @dp.message(Command("me"))
 @dp.message(F.text == "👤 Мой профиль")
