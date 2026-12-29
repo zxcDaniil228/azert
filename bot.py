@@ -22,11 +22,49 @@ QUESTIONS = [
     ("Сколько сторон у шестиугольника?", ["5", "6", "8"], 1),
     ("Сколько будет 12 × 12?", ["124", "144", "164"], 1),
     ("Столица Италии?", ["Мадрид", "Рим", "Париж"], 1),
-    ("Сколько континентов на Земле?", ["5", "6", "7"], 2),
-    ("Какой газ нужен человеку для дыхания?", ["Кислород", "Азот", "Гелий"], 0),
+    ("Сколько континентов обычно выделяют в школьной географии России?", ["5", "6", "7"], 2),
+    ("Какой газ составляет большую часть атмосферы Земли?", ["Кислород", "Азот", "Углекислый газ"], 1),
     ("Сколько минут в одном часе?", ["50", "60", "70"], 1),
     ("Самое большое животное на Земле?", ["Слон", "Синий кит", "Жираф"], 1),
     ("Сколько будет 9 × 9?", ["72", "81", "99"], 1),
+    ("Как называется переход вещества из жидкого состояния в газообразное?", ["Конденсация", "Испарение", "Кристаллизация"], 1),
+    ("Какой элемент имеет химический символ Fe?", ["Фтор", "Железо", "Фосфор"], 1),
+    ("Какова скорость света в вакууме примерно?", ["300 тыс. км/с", "30 тыс. км/с", "3 млн км/с"], 0),
+    ("Какая часть клетки содержит основную часть наследственной информации?", ["Ядро", "Мембрана", "Рибосома"], 0),
+    ("Кто сформулировал три закона движения?", ["Исаак Ньютон", "Альберт Эйнштейн", "Никола Тесла"], 0),
+    ("Как называется самая близкая к Солнцу планета?", ["Венера", "Меркурий", "Марс"], 1),
+    ("Чему равна сумма углов треугольника в евклидовой геометрии?", ["90°", "180°", "360°"], 1),
+    ("Какой орган вырабатывает инсулин?", ["Печень", "Поджелудочная железа", "Почки"], 1),
+    ("Какой из этих языков относится к романской группе?", ["Немецкий", "Испанский", "Польский"], 1),
+    ("Как называется наука о землетрясениях?", ["Сейсмология", "Экология", "Метеорология"], 0),
+    ("Какой металл жидкий при комнатной температуре?", ["Ртуть", "Алюминий", "Медь"], 0),
+    ("Какое число является простым?", ["21", "29", "39"], 1),
+    ("Как называется единица измерения электрического сопротивления?", ["Вольт", "Ом", "Ампер"], 1),
+    ("Какой слой атмосферы содержит основную часть озонового слоя?", ["Тропосфера", "Стратосфера", "Мезосфера"], 1),
+    ("Кто написал роман «Преступление и наказание»?", ["Лев Толстой", "Фёдор Достоевский", "Иван Тургенев"], 1),
+    ("Как называется процесс деления клетки на две генетически сходные клетки?", ["Мейоз", "Митоз", "Фотосинтез"], 1),
+    ("Какой газ растения поглощают при фотосинтезе?", ["Кислород", "Углекислый газ", "Водород"], 1),
+    ("Чему равен квадратный корень из 196?", ["12", "14", "16"], 1),
+    ("Какая частица имеет отрицательный электрический заряд?", ["Протон", "Нейтрон", "Электрон"], 2),
+    ("Как называется самая длинная река Южной Америки?", ["Амазонка", "Парана", "Оріноко"], 0),
+    ("Какой учёный предложил гелиоцентрическую модель мира?", ["Коперник", "Птолемей", "Галилей"], 0),
+    ("Какой витамин организм может синтезировать в коже под действием солнечного света?", ["Витамин C", "Витамин D", "Витамин B12"], 1),
+    ("Как называется число под знаком корня в выражении √49?", ["Основание", "Подкоренное выражение", "Показатель степени"], 1),
+    ("Сколько хромосом обычно содержит ядро соматической клетки человека?", ["23", "46", "48"], 1),
+    ("Какой океан омывает восточное побережье Африки?", ["Атлантический", "Индийский", "Северный Ледовитый"], 1),
+    ("Как называется точка пересечения медиан треугольника?", ["Ортоцентр", "Центроид", "Инцентр"], 1),
+    ("Какой химический элемент обозначается символом Na?", ["Натрий", "Неон", "Никель"], 0),
+    ("Как называется изменение направления распространения волны при переходе в другую среду?", ["Дифракция", "Преломление", "Интерференция"], 1),
+    ("Какой математик известен теоремой о прямоугольном треугольнике?", ["Пифагор", "Евклид", "Архимед"], 0),
+    ("Какой из этих процессов выделяет энергию в звёздах главной последовательности?", ["Ядерный синтез", "Химическое горение", "Радиоактивный распад"], 0),
+    ("Как называется минимальная единица информации в двоичной системе?", ["Байт", "Бит", "Килобайт"], 1),
+    ("Какой протокол обычно используется для защищённой передачи веб-страниц?", ["HTTP", "HTTPS", "FTP"], 1),
+    ("Что измеряется в фарадах?", ["Ёмкость", "Индуктивность", "Сопротивление"], 0),
+    ("Как называется явление наложения волн с усилением или ослаблением?", ["Интерференция", "Поляризация", "Дисперсия"], 0),
+    ("Какой закон связывает напряжение, ток и сопротивление?", ["Закон Ома", "Закон Архимеда", "Закон Паскаля"], 0),
+    ("Какой тип памяти обычно теряет данные после отключения питания?", ["ПЗУ", "ОЗУ", "Флеш-память"], 1),
+    ("Сколько бит содержит один байт в современной стандартной системе?", ["4", "8", "16"], 1),
+    ("Как называется отношение полезной работы к затраченной энергии?", ["Мощность", "КПД", "Импульс"], 1),
 ]
 
 # 50 достижений. Секретные не показываются до разблокировки.
@@ -119,7 +157,7 @@ def init_db():
         columns = {row[1] for row in con.execute("PRAGMA table_info(users)")}
         additions = {
             "coins": "INTEGER DEFAULT 0", "xp": "INTEGER DEFAULT 0", "games": "INTEGER DEFAULT 0",
-            "wins": "INTEGER DEFAULT 0", "bonus_streak": "INTEGER DEFAULT 0",
+            "wins": "INTEGER DEFAULT 0", "bonus_streak": "INTEGER DEFAULT 0", "longest_streak": "INTEGER DEFAULT 0",
             "bonus_total": "INTEGER DEFAULT 0", "selected_title": "TEXT", "selected_frame": "TEXT"
         }
         for column, definition in additions.items():
@@ -570,7 +608,7 @@ def daily_tasks_keyboard(user_id):
 
 def leaderboard():
     with db() as con:
-        return con.execute("SELECT username, points FROM users ORDER BY points DESC LIMIT 10").fetchall()
+        return con.execute("SELECT username, points, COALESCE(longest_streak, 0) FROM users ORDER BY points DESC, longest_streak DESC LIMIT 10").fetchall()
 
 
 def claim_bonus(user_id):
@@ -735,8 +773,8 @@ async def top(message: Message):
         await message.answer("Пока рейтинг пуст.")
         return
     result = "🏆 ТОП-10 ИГРОКОВ AZERT\n\n"
-    for i, (name, points) in enumerate(rows, 1):
-        result += f"{i}. {name}: {points} баллов\n"
+    for i, (name, points, longest_streak) in enumerate(rows, 1):
+        result += f"{i}. {name}: {points} баллов · 🔥 рекорд серии: {longest_streak}\n"
     await message.answer(result)
 
 
@@ -898,17 +936,79 @@ async def daily_task_callback(callback: CallbackQuery):
 
 
 
+def record_answer_streak(user_id, streak):
+    with db() as con:
+        con.execute(
+            "UPDATE users SET longest_streak=MAX(COALESCE(longest_streak, 0), ?) WHERE user_id=?",
+            (streak, user_id)
+        )
+
+
+def quiz_markup(options):
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text=option, callback_data=f"quiz:{i}")]
+        for i, option in enumerate(options)
+    ] + [[InlineKeyboardButton(text="💡 Использовать подсказку", callback_data="quiz_hint")]])
+
+
+def make_math_round(streak):
+    maximum = 12 if streak < 3 else (20 if streak < 7 else 40)
+    left, right = random.randint(2, maximum), random.randint(2, maximum)
+    operation = random.choice(["×", "×", "+"] if streak < 7 else ["×", "+", "-"])
+    if operation == "×":
+        answer = left * right
+    elif operation == "+":
+        answer = left + right
+    else:
+        left, right = max(left, right), min(left, right)
+        answer = left - right
+    offsets = [random.randint(2, 9), random.randint(10, 18)]
+    options = list(dict.fromkeys([answer, max(0, answer - offsets[0]), answer + offsets[1]]))
+    while len(options) < 3:
+        options.append(answer + len(options) * 3 + 1)
+    random.shuffle(options)
+    return answer, f"Сколько будет {left} {operation} {right}?", simple_game_keyboard("math", [(str(v), str(v)) for v in options])
+
+
+def make_higher_round(streak, current=None):
+    maximum = min(10 + streak * 5, 100)
+    if current is None:
+        current = random.randint(1, maximum)
+    next_value = random.randint(1, maximum)
+    while next_value == current:
+        next_value = random.randint(1, maximum)
+    return current, next_value, simple_game_keyboard("higher", [("up", "⬆️ Больше"), ("down", "⬇️ Меньше")])
+
+
+def make_text_round(game):
+    if game == "word":
+        expected = random.choice(WORD_BANK)
+        prompt = "🔤 УГАДАЙ СЛОВО\n\nЯ загадал слово из мира технологий и космоса. Напиши свой вариант одним сообщением."
+    elif game == "riddle":
+        question, expected = random.choice(RIDDLES)
+        prompt = "❓ ЗАГАДКА\n\n" + question + "\n\nНапиши ответ сообщением."
+    else:
+        expected = random.choice(WORD_BANK)
+        scrambled = list(expected)
+        for _ in range(10):
+            random.shuffle(scrambled)
+            if "".join(scrambled) != expected:
+                break
+        prompt = "🔠 ПЕРЕМЕШАННЫЕ БУКВЫ\n\nСобери слово: " + " ".join(scrambled)
+    return expected, prompt
+
+
+def streak_progress_text(streak):
+    return f"🔥 Серия правильных ответов: {streak}\n"
+
+
 @dp.message(F.text == "🎮 Викторина")
 async def quiz(message: Message):
     user_id = message.from_user.id
     ensure_user(user_id, message.from_user.username or message.from_user.full_name)
     question, options, correct = random.choice(QUESTIONS)
-    active[user_id] = ("quiz", options, correct)
-    markup = InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text=option, callback_data=f"quiz:{i}")]
-        for i, option in enumerate(options)
-    ] + [[InlineKeyboardButton(text="💡 Использовать подсказку", callback_data="quiz_hint")]])
-    await message.answer(f"❓ {question}", reply_markup=markup)
+    active[user_id] = ("quiz", options, correct, 0)
+    await message.answer("🎮 ВИКТОРИНА AZERT\n\n" + question, reply_markup=quiz_markup(options))
 
 
 @dp.callback_query(F.data == "quiz_hint")
@@ -921,7 +1021,7 @@ async def quiz_hint(callback: CallbackQuery):
     if not consume_item(user_id, "hint"):
         await callback.answer("У тебя нет подсказок. Их можно купить в магазине.", show_alert=True)
         return
-    _, options, correct = item
+    _, options, correct, _ = item
     wrong_options = [option for i, option in enumerate(options) if i != correct]
     hint = random.choice(wrong_options)
     await callback.answer(f"Подсказка: вариант «{hint}» точно неверный.", show_alert=True)
@@ -930,24 +1030,38 @@ async def quiz_hint(callback: CallbackQuery):
 @dp.callback_query(F.data.startswith("quiz:"))
 async def answer_quiz(callback: CallbackQuery):
     user_id = callback.from_user.id
-    item = active.pop(user_id, None)
+    item = active.get(user_id)
     if not item or item[0] != "quiz":
         await callback.answer("Начни новую викторину.", show_alert=True)
         return
-    _, options, correct = item
+    _, options, correct, streak = item
     chosen = int(callback.data.split(":")[1])
     if chosen == correct:
+        streak += 1
+        record_answer_streak(user_id, streak)
         points, coins, xp, doubled = apply_double_reward(user_id, 10, 5, 10)
-        unlocked = reward(user_id, points=points, coins=coins, xp=xp, game=True, win=True)
+        unlocked = reward(user_id, points=points, coins=coins, xp=xp, game=(streak == 1))
+        question, next_options, next_correct = random.choice(QUESTIONS)
+        active[user_id] = ("quiz", next_options, next_correct, streak)
         boost_note = "\n⚡ Удвоитель сработал!" if doubled else ""
         await callback.message.edit_text(
-            f"✅ Правильно!\n\n+{points} баллов\n+{coins} монет\n+{xp} XP"
+            "✅ Правильно! " + streak_progress_text(streak)
+            + f"\n+{points} баллов · +{coins} монет · +{xp} XP"
             + boost_note + achievement_text(unlocked)
+            + "\n\n❓ Следующий вопрос:\n" + question,
+            reply_markup=quiz_markup(next_options)
         )
     else:
-        unlocked = reward(user_id, xp=3, game=True)
-        await callback.message.edit_text(f"❌ Неверно.\nПравильный ответ: {options[correct]}.\n\n+3 XP за участие." + achievement_text(unlocked))
+        active.pop(user_id, None)
+        unlocked = reward(user_id, xp=3, game=(streak == 0), win=(streak > 0))
+        await callback.message.edit_text(
+            f"❌ Неверно. Правильный ответ: {options[correct]}.\n\n"
+            + f"🏁 Серия завершена: {streak}.\n"
+            + "+3 XP за участие." + achievement_text(unlocked)
+        )
     await callback.answer()
+
+
 
 
 @dp.message(F.text == "🎯 Угадай число")
@@ -957,7 +1071,7 @@ async def guess_game(message: Message):
     number = random.randint(1, 5)
     extra = consume_item(user_id, "extra")
     attempts = 2 if extra else 1
-    active[user_id] = ("guess", number, attempts)
+    active[user_id] = ("guess", number, attempts, 0)
     buttons = [[InlineKeyboardButton(text=str(i), callback_data=f"guess:{i}") for i in range(1, 6)]]
     intro = "\n❤️ У тебя есть вторая попытка!" if extra else ""
     await message.answer("🎯 Я загадал число от 1 до 5.\nПопробуй угадать!" + intro, reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
@@ -970,33 +1084,37 @@ async def guess_answer(callback: CallbackQuery):
     if not item or item[0] != "guess":
         await callback.answer("Начни новую игру.", show_alert=True)
         return
-    number, attempts_left = item[1], item[2]
+    number, attempts_left, streak = item[1], item[2], item[3]
     chosen = int(callback.data.split(":")[1])
     if chosen == number:
-        active.pop(user_id, None)
+        streak += 1
+        record_answer_streak(user_id, streak)
         points, coins, xp, doubled = apply_double_reward(user_id, 20, 10, 20)
-        unlocked = reward(user_id, points=points, coins=coins, xp=xp, game=True, win=True)
+        unlocked = reward(user_id, points=points, coins=coins, xp=xp, game=(streak == 1))
+        next_number = random.randint(1, 5)
+        active[user_id] = ("guess", next_number, 1, streak)
+        buttons = [[InlineKeyboardButton(text=str(i), callback_data=f"guess:{i}") for i in range(1, 6)]]
         boost_note = "\n⚡ Удвоитель сработал!" if doubled else ""
         await callback.message.edit_text(
-            f"🎉 Ты угадал! Это было число {number}!\n\n"
-            f"+{points} баллов\n+{coins} монет\n+{xp} XP" + boost_note
-            + achievement_text(unlocked)
-        )
-    elif attempts_left > 1:
-        active[user_id] = ("guess", number, attempts_left - 1)
-        buttons = [[InlineKeyboardButton(text=str(i), callback_data=f"guess:{i}") for i in range(1, 6)]]
-        await callback.message.edit_text(
-            f"😅 Не угадал! Осталась ещё одна попытка.\nПопробуй снова!",
+            f"🎉 Угадал! Это было число {number}.\n" + streak_progress_text(streak)
+            + f"\n+{points} баллов · +{coins} монет · +{xp} XP" + boost_note
+            + achievement_text(unlocked) + "\n\n🎯 Новое число от 1 до 5!",
             reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons)
         )
+    elif attempts_left > 1:
+        active[user_id] = ("guess", number, attempts_left - 1, streak)
+        buttons = [[InlineKeyboardButton(text=str(i), callback_data=f"guess:{i}") for i in range(1, 6)]]
+        await callback.message.edit_text("😅 Не угадал! Осталась ещё одна попытка.\nПопробуй снова!", reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
     else:
         active.pop(user_id, None)
-        unlocked = reward(user_id, xp=5, game=True)
+        unlocked = reward(user_id, xp=5, game=(streak == 0), win=(streak > 0))
         await callback.message.edit_text(
-            f"😅 Не угадал! Я загадал число {number}.\n\n+5 XP за участие."
+            f"😅 Не угадал! Я загадал число {number}.\n\n🏁 Серия завершена: {streak}.\n+5 XP за участие."
             + achievement_text(unlocked)
         )
     await callback.answer()
+
+
 
 
 @dp.message(F.text == "🏅 Достижения")
@@ -1026,12 +1144,20 @@ async def achievements(message: Message):
 
 
 # Дополнительные игры AZERT — все 10 игр доступны каждому игроку.
-WORD_BANK = ["КОСМОС", "РАКЕТА", "ПЛАНЕТА", "КОМПЬЮТЕР", "КЛАВИАТУРА", "ПРОГРАММИСТ", "ТЕЛЕГРАМ", "АЗЕРТ"]
+WORD_BANK = ["КОСМОС", "РАКЕТА", "ПЛАНЕТА", "КОМПЬЮТЕР", "КЛАВИАТУРА", "ПРОГРАММИСТ", "ТЕЛЕГРАМ", "АЗЕРТ", "АЛГОРИТМ", "АНТЕННА", "ВОЛНОВОД", "ОРБИТА", "ГАЛАКТИКА", "СПУТНИК", "ПРОЦЕССОР", "МАТРИЦА", "СИГНАЛ", "ЧАСТОТА", "ЭНЕРГИЯ", "ЭЛЕКТРОН"]
 RIDDLES = [
     ("Без окон, без дверей, полна горница людей.", "огурец"),
     ("Зимой и летом одним цветом.", "елка"),
     ("Два конца, два кольца, посередине гвоздик.", "ножницы"),
     ("Чем больше из неё берёшь, тем больше она становится.", "яма"),
+    ("Что можно увидеть с закрытыми глазами?", "сон"),
+    ("Не человек, а разговаривает, не мотор, а работает.", "радио"),
+    ("Всегда впереди, но его нельзя догнать.", "будущее"),
+    ("У него есть стрелки, но нет рук.", "часы"),
+    ("Что становится мокрым, пока сушит?", "полотенце"),
+    ("Чем заканчиваются день и ночь?", "ь"),
+    ("Без языка, а рассказывает истории.", "книга"),
+    ("Что принадлежит тебе, но другие используют чаще?", "имя"),
 ]
 EMOJI_PAIRS = ["🍎", "🚀", "🐱"]
 HIGHER_LOWER_VALUES = list(range(1, 11))
@@ -1048,12 +1174,11 @@ def simple_game_keyboard(prefix, labels):
 async def word_game(message: Message):
     user_id = message.from_user.id
     ensure_user(user_id, message.from_user.username or message.from_user.full_name)
-    word = random.choice(WORD_BANK)
-    active[user_id] = ("word", word)
-    await message.answer(
-        "🔤 УГАДАЙ СЛОВО\n\nЯ загадал слово из мира технологий и космоса. "
-        "Напиши свой вариант одним сообщением!"
-    )
+    expected, prompt = make_text_round("word")
+    active[user_id] = ("word", expected, 0)
+    await message.answer(prompt)
+
+
 
 
 @dp.message(F.text == "✊ Камень, ножницы, бумага")
@@ -1100,17 +1225,9 @@ async def rps_answer(callback: CallbackQuery):
 async def math_sprint(message: Message):
     user_id = message.from_user.id
     ensure_user(user_id, message.from_user.username or message.from_user.full_name)
-    left, right = random.randint(2, 12), random.randint(2, 12)
-    answer = left * right
-    options = list({answer, answer + random.randint(1, 5), max(1, answer - random.randint(1, 5))})
-    while len(options) < 3:
-        options.append(answer + len(options) + 2)
-    random.shuffle(options)
+    answer, question, markup = make_math_round(0)
     active[user_id] = ("math", answer, 0)
-    await message.answer(
-        f"🧮 МАТЕМАТИЧЕСКИЙ СПРИНТ\n\nСколько будет {left} × {right}?",
-        reply_markup=simple_game_keyboard("math", [(str(v), str(v)) for v in options])
-    )
+    await message.answer("🧮 МАТЕМАТИЧЕСКИЙ СПРИНТ\n\n" + question, reply_markup=markup)
 
 
 @dp.callback_query(F.data.startswith("math:"))
@@ -1121,17 +1238,32 @@ async def math_answer(callback: CallbackQuery):
         await callback.answer("Начни новый спринт.", show_alert=True)
         return
     answer = int(callback.data.split(":", 1)[1])
-    if answer == item[1]:
-        active.pop(user_id, None)
+    correct_answer, streak = item[1], item[2]
+    if answer == correct_answer:
+        streak += 1
+        record_answer_streak(user_id, streak)
         points, coins, xp, doubled = apply_double_reward(user_id, 15, 8, 12)
-        unlocked = reward(user_id, points=points, coins=coins, xp=xp, game=True, win=True)
-        result = f"✅ Верно!\n+{points} баллов · +{coins} монет · +{xp} XP" + ("\n⚡ Удвоитель сработал!" if doubled else "") + achievement_text(unlocked)
+        unlocked = reward(user_id, points=points, coins=coins, xp=xp, game=(streak == 1))
+        next_answer, question, markup = make_math_round(streak)
+        active[user_id] = ("math", next_answer, streak)
+        boost_note = "\n⚡ Удвоитель сработал!" if doubled else ""
+        await callback.message.edit_text(
+            "✅ Верно! " + streak_progress_text(streak)
+            + f"\n+{points} баллов · +{coins} монет · +{xp} XP" + boost_note
+            + achievement_text(unlocked) + "\n\n🧮 Следующий пример:\n" + question,
+            reply_markup=markup
+        )
     else:
         active.pop(user_id, None)
-        unlocked = reward(user_id, xp=3, game=True)
-        result = f"❌ Неверно. Правильный ответ: {item[1]}.\n+3 XP за участие." + achievement_text(unlocked)
-    await callback.message.edit_text("🧮 Результат спринта\n\n" + result)
+        unlocked = reward(user_id, xp=3, game=(streak == 0), win=(streak > 0))
+        await callback.message.edit_text(
+            f"❌ Неверно. Правильный ответ: {correct_answer}.\n\n"
+            + f"🏁 Серия завершена: {streak}.\n+3 XP за участие."
+            + achievement_text(unlocked)
+        )
     await callback.answer()
+
+
 
 
 @dp.message(F.text == "🧠 Найди пару")
@@ -1191,9 +1323,11 @@ async def memory_answer(callback: CallbackQuery):
 async def riddle_game(message: Message):
     user_id = message.from_user.id
     ensure_user(user_id, message.from_user.username or message.from_user.full_name)
-    question, answer = random.choice(RIDDLES)
-    active[user_id] = ("riddle", answer)
-    await message.answer("❓ ЗАГАДКА\n\n" + question + "\n\nНапиши ответ сообщением.")
+    expected, prompt = make_text_round("riddle")
+    active[user_id] = ("riddle", expected, 0)
+    await message.answer(prompt)
+
+
 
 
 @dp.message(F.text == "🍀 Удача дня")
@@ -1215,28 +1349,22 @@ async def luck_game(message: Message):
 async def scramble_game(message: Message):
     user_id = message.from_user.id
     ensure_user(user_id, message.from_user.username or message.from_user.full_name)
-    word = random.choice(WORD_BANK)
-    scrambled = list(word)
-    for _ in range(10):
-        random.shuffle(scrambled)
-        if "".join(scrambled) != word:
-            break
-    active[user_id] = ("scramble", word)
-    await message.answer("🔠 ПЕРЕМЕШАННЫЕ БУКВЫ\n\nСобери слово: " + " ".join(scrambled))
+    expected, prompt = make_text_round("scramble")
+    active[user_id] = ("scramble", expected, 0)
+    await message.answer(prompt)
+
+
 
 
 @dp.message(F.text == "📈 Больше или меньше")
 async def higher_lower_game(message: Message):
     user_id = message.from_user.id
     ensure_user(user_id, message.from_user.username or message.from_user.full_name)
-    current = random.randint(2, 9)
-    next_value = random.randint(1, 10)
-    while next_value == current:
-        next_value = random.randint(1, 10)
-    active[user_id] = ("higher", current, next_value)
+    current, next_value, markup = make_higher_round(0)
+    active[user_id] = ("higher", current, next_value, 0)
     await message.answer(
         f"📈 БОЛЬШЕ ИЛИ МЕНЬШЕ\n\nТекущее число: {current}\nКак думаешь, следующее будет больше или меньше?",
-        reply_markup=simple_game_keyboard("higher", [("up", "⬆️ Больше"), ("down", "⬇️ Меньше")])
+        reply_markup=markup
     )
 
 
@@ -1247,19 +1375,35 @@ async def higher_lower_answer(callback: CallbackQuery):
     if not item or item[0] != "higher":
         await callback.answer("Начни новую игру.", show_alert=True)
         return
-    active.pop(user_id, None)
+    current, next_value, streak = item[1], item[2], item[3]
     choice = callback.data.split(":", 1)[1]
-    current, next_value = item[1], item[2]
     correct = (choice == "up" and next_value > current) or (choice == "down" and next_value < current)
     if correct:
+        streak += 1
+        record_answer_streak(user_id, streak)
         points, coins, xp, doubled = apply_double_reward(user_id, 15, 8, 10)
-        unlocked = reward(user_id, points=points, coins=coins, xp=xp, game=True, win=True)
-        result = f"🎉 Верно! Следующее число: {next_value}.\n+{points} баллов · +{coins} монет · +{xp} XP" + ("\n⚡ Удвоитель сработал!" if doubled else "") + achievement_text(unlocked)
+        unlocked = reward(user_id, points=points, coins=coins, xp=xp, game=(streak == 1))
+        new_current, new_next, markup = make_higher_round(streak, next_value)
+        active[user_id] = ("higher", new_current, new_next, streak)
+        boost_note = "\n⚡ Удвоитель сработал!" if doubled else ""
+        await callback.message.edit_text(
+            f"🎉 Верно! Следующее число: {next_value}.\n" + streak_progress_text(streak)
+            + f"\n+{points} баллов · +{coins} монет · +{xp} XP" + boost_note
+            + achievement_text(unlocked)
+            + f"\n\n📈 Новое число: {new_current}. Больше или меньше?",
+            reply_markup=markup
+        )
     else:
-        unlocked = reward(user_id, xp=3, game=True)
-        result = f"😅 Не угадал! Следующее число: {next_value}.\n+3 XP за участие." + achievement_text(unlocked)
-    await callback.message.edit_text("📈 Результат\n\n" + result)
+        active.pop(user_id, None)
+        unlocked = reward(user_id, xp=3, game=(streak == 0), win=(streak > 0))
+        await callback.message.edit_text(
+            f"😅 Ошибка! Следующее число: {next_value}.\n\n"
+            + f"🏁 Серия завершена: {streak}.\n+3 XP за участие."
+            + achievement_text(unlocked)
+        )
     await callback.answer()
+
+
 
 
 def friend_pair(user_a, user_b):
@@ -1670,18 +1814,32 @@ async def handle_text_game_answers(message: Message):
     item = active.get(user_id)
     if not item or item[0] not in ("word", "riddle", "scramble"):
         return
-    game, expected = item[0], item[1]
+    game, expected, streak = item[0], item[1], item[2]
     actual = (message.text or "").strip().casefold().replace("ё", "е")
     expected_normalized = expected.casefold().replace("ё", "е")
-    active.pop(user_id, None)
     if actual == expected_normalized:
+        streak += 1
+        record_answer_streak(user_id, streak)
         points, coins, xp, doubled = apply_double_reward(user_id, 20, 10, 12)
-        unlocked = reward(user_id, points=points, coins=coins, xp=xp, game=True, win=True)
-        result = f"✅ Правильно! Ответ: {expected}.\n+{points} баллов · +{coins} монет · +{xp} XP" + ("\n⚡ Удвоитель сработал!" if doubled else "") + achievement_text(unlocked)
+        unlocked = reward(user_id, points=points, coins=coins, xp=xp, game=(streak == 1))
+        next_expected, prompt = make_text_round(game)
+        active[user_id] = (game, next_expected, streak)
+        boost_note = "\n⚡ Удвоитель сработал!" if doubled else ""
+        await message.answer(
+            "✅ Правильно! " + streak_progress_text(streak)
+            + f"\n+{points} баллов · +{coins} монет · +{xp} XP" + boost_note
+            + achievement_text(unlocked) + "\n\n" + prompt
+        )
     else:
-        unlocked = reward(user_id, xp=3, game=True)
-        result = f"❌ Не угадал. Правильный ответ: {expected}.\n+3 XP за участие." + achievement_text(unlocked)
-    await message.answer(result)
+        active.pop(user_id, None)
+        unlocked = reward(user_id, xp=3, game=(streak == 0), win=(streak > 0))
+        await message.answer(
+            f"❌ Не угадал. Правильный ответ: {expected}.\n\n"
+            + f"🏁 Серия завершена: {streak}.\n+3 XP за участие."
+            + achievement_text(unlocked)
+        )
+
+
 
 
 async def main():
