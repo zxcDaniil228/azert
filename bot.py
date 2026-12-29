@@ -999,6 +999,263 @@ async def achievements(message: Message):
         await message.answer(result[start:start + 3500])
 
 
+# Дополнительные игры AZERT — все 10 игр доступны каждому игроку.
+WORD_BANK = ["КОСМОС", "РАКЕТА", "ПЛАНЕТА", "КОМПЬЮТЕР", "КЛАВИАТУРА", "ПРОГРАММИСТ", "ТЕЛЕГРАМ", "АЗЕРТ"]
+RIDDLES = [
+    ("Без окон, без дверей, полна горница людей.", "огурец"),
+    ("Зимой и летом одним цветом.", "елка"),
+    ("Два конца, два кольца, посередине гвоздик.", "ножницы"),
+    ("Чем больше из неё берёшь, тем больше она становится.", "яма"),
+]
+EMOJI_PAIRS = ["🍎", "🚀", "🐱"]
+HIGHER_LOWER_VALUES = list(range(1, 11))
+
+
+def simple_game_keyboard(prefix, labels):
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text=label, callback_data=f"{prefix}:{key}")]
+        for key, label in labels
+    ])
+
+
+@dp.message(F.text == "🔤 Угадай слово")
+async def word_game(message: Message):
+    user_id = message.from_user.id
+    ensure_user(user_id, message.from_user.username or message.from_user.full_name)
+    word = random.choice(WORD_BANK)
+    active[user_id] = ("word", word)
+    await message.answer(
+        "🔤 УГАДАЙ СЛОВО\n\nЯ загадал слово из мира технологий и космоса. "
+        "Напиши свой вариант одним сообщением!"
+    )
+
+
+@dp.message(F.text == "✊ Камень, ножницы, бумага")
+async def rps_game(message: Message):
+    user_id = message.from_user.id
+    ensure_user(user_id, message.from_user.username or message.from_user.full_name)
+    active[user_id] = ("rps",)
+    await message.answer(
+        "✊ КАМЕНЬ, НОЖНИЦЫ, БУМАГА\n\nВыбирай ход:",
+        reply_markup=simple_game_keyboard("rps", [
+            ("rock", "✊ Камень"), ("scissors", "✌️ Ножницы"), ("paper", "📄 Бумага")
+        ])
+    )
+
+
+@dp.callback_query(F.data.startswith("rps:"))
+async def rps_answer(callback: CallbackQuery):
+    user_id = callback.from_user.id
+    if not active.get(user_id) or active[user_id][0] != "rps":
+        await callback.answer("Начни новую игру.", show_alert=True)
+        return
+    active.pop(user_id, None)
+    player = callback.data.split(":", 1)[1]
+    bot_move = random.choice(["rock", "scissors", "paper"])
+    names = {"rock": "✊ Камень", "scissors": "✌️ Ножницы", "paper": "📄 Бумага"}
+    wins = {("rock", "scissors"), ("scissors", "paper"), ("paper", "rock")}
+    if player == bot_move:
+        reward(user_id, xp=2, game=True)
+        result = "🤝 Ничья! +2 XP за участие."
+    elif (player, bot_move) in wins:
+        points, coins, xp, doubled = apply_double_reward(user_id, 15, 8, 10)
+        unlocked = reward(user_id, points=points, coins=coins, xp=xp, game=True, win=True)
+        result = f"🏆 Ты победил!\n+{points} баллов · +{coins} монет · +{xp} XP" + ("\n⚡ Удвоитель сработал!" if doubled else "") + achievement_text(unlocked)
+    else:
+        unlocked = reward(user_id, xp=3, game=True)
+        result = "😅 В этот раз победил бот. +3 XP за участие." + achievement_text(unlocked)
+    await callback.message.edit_text(
+        f"Твой ход: {names.get(player, player)}\nМой ход: {names[bot_move]}\n\n{result}"
+    )
+    await callback.answer()
+
+
+@dp.message(F.text == "🧮 Математический спринт")
+async def math_sprint(message: Message):
+    user_id = message.from_user.id
+    ensure_user(user_id, message.from_user.username or message.from_user.full_name)
+    left, right = random.randint(2, 12), random.randint(2, 12)
+    answer = left * right
+    options = list({answer, answer + random.randint(1, 5), max(1, answer - random.randint(1, 5))})
+    while len(options) < 3:
+        options.append(answer + len(options) + 2)
+    random.shuffle(options)
+    active[user_id] = ("math", answer, 0)
+    await message.answer(
+        f"🧮 МАТЕМАТИЧЕСКИЙ СПРИНТ\n\nСколько будет {left} × {right}?",
+        reply_markup=simple_game_keyboard("math", [(str(v), str(v)) for v in options])
+    )
+
+
+@dp.callback_query(F.data.startswith("math:"))
+async def math_answer(callback: CallbackQuery):
+    user_id = callback.from_user.id
+    item = active.get(user_id)
+    if not item or item[0] != "math":
+        await callback.answer("Начни новый спринт.", show_alert=True)
+        return
+    answer = int(callback.data.split(":", 1)[1])
+    if answer == item[1]:
+        active.pop(user_id, None)
+        points, coins, xp, doubled = apply_double_reward(user_id, 15, 8, 12)
+        unlocked = reward(user_id, points=points, coins=coins, xp=xp, game=True, win=True)
+        result = f"✅ Верно!\n+{points} баллов · +{coins} монет · +{xp} XP" + ("\n⚡ Удвоитель сработал!" if doubled else "") + achievement_text(unlocked)
+    else:
+        active.pop(user_id, None)
+        unlocked = reward(user_id, xp=3, game=True)
+        result = f"❌ Неверно. Правильный ответ: {item[1]}.\n+3 XP за участие." + achievement_text(unlocked)
+    await callback.message.edit_text("🧮 Результат спринта\n\n" + result)
+    await callback.answer()
+
+
+@dp.message(F.text == "🧠 Найди пару")
+async def memory_game(message: Message):
+    user_id = message.from_user.id
+    ensure_user(user_id, message.from_user.username or message.from_user.full_name)
+    cards = EMOJI_PAIRS * 2
+    random.shuffle(cards)
+    active[user_id] = ("memory", cards, [], [])
+    buttons = [
+        [InlineKeyboardButton(text="❔", callback_data=f"memory:{i}") for i in range(3)],
+        [InlineKeyboardButton(text="❔", callback_data=f"memory:{i}") for i in range(3, 6)]
+    ]
+    await message.answer("🧠 НАЙДИ ПАРУ\n\nОткрывай карточки и найди три одинаковые пары!", reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
+
+
+@dp.callback_query(F.data.startswith("memory:"))
+async def memory_answer(callback: CallbackQuery):
+    user_id = callback.from_user.id
+    item = active.get(user_id)
+    if not item or item[0] != "memory":
+        await callback.answer("Начни новую игру.", show_alert=True)
+        return
+    index = int(callback.data.split(":", 1)[1])
+    cards, matched, opened = item[1], item[2], item[3]
+    if index in matched or index in opened:
+        await callback.answer("Эта карточка уже открыта.")
+        return
+    opened.append(index)
+    if len(opened) == 2:
+        first, second = opened
+        if cards[first] == cards[second]:
+            matched.extend(opened)
+        opened = []
+    active[user_id] = ("memory", cards, matched, opened)
+    buttons = []
+    for row_start in (0, 3):
+        row = []
+        for i in range(row_start, row_start + 3):
+            label = cards[i] if i in matched or i in opened else "❔"
+            row.append(InlineKeyboardButton(text=label, callback_data=f"memory:{i}"))
+        buttons.append(row)
+    if len(matched) == 6:
+        active.pop(user_id, None)
+        points, coins, xp, doubled = apply_double_reward(user_id, 25, 12, 15)
+        unlocked = reward(user_id, points=points, coins=coins, xp=xp, game=True, win=True)
+        await callback.message.edit_text(
+            f"🧠 Все пары найдены!\n+{points} баллов · +{coins} монет · +{xp} XP"
+            + ("\n⚡ Удвоитель сработал!" if doubled else "") + achievement_text(unlocked)
+        )
+    else:
+        await callback.message.edit_reply_markup(reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
+    await callback.answer()
+
+
+@dp.message(F.text == "❓ Загадки")
+async def riddle_game(message: Message):
+    user_id = message.from_user.id
+    ensure_user(user_id, message.from_user.username or message.from_user.full_name)
+    question, answer = random.choice(RIDDLES)
+    active[user_id] = ("riddle", answer)
+    await message.answer("❓ ЗАГАДКА\n\n" + question + "\n\nНапиши ответ сообщением.")
+
+
+@dp.message(F.text == "🍀 Удача дня")
+async def luck_game(message: Message):
+    user_id = message.from_user.id
+    ensure_user(user_id, message.from_user.username or message.from_user.full_name)
+    outcomes = [
+        ("🌟 Сегодня удача на твоей стороне!", 20, 10, 8),
+        ("🍀 Отличный день для новых побед!", 15, 12, 10),
+        ("🎁 Удача принесла небольшой подарок!", 10, 15, 5),
+        ("🚀 Сегодня можно покорить новые вершины!", 25, 5, 12),
+    ]
+    phrase, points, coins, xp = random.choice(outcomes)
+    unlocked = reward(user_id, points=points, coins=coins, xp=xp, game=True, win=True)
+    await message.answer(f"🍀 УДАЧА ДНЯ\n\n{phrase}\n\n+{points} баллов · +{coins} монет · +{xp} XP" + achievement_text(unlocked))
+
+
+@dp.message(F.text == "🔠 Перемешанные буквы")
+async def scramble_game(message: Message):
+    user_id = message.from_user.id
+    ensure_user(user_id, message.from_user.username or message.from_user.full_name)
+    word = random.choice(WORD_BANK)
+    scrambled = list(word)
+    for _ in range(10):
+        random.shuffle(scrambled)
+        if "".join(scrambled) != word:
+            break
+    active[user_id] = ("scramble", word)
+    await message.answer("🔠 ПЕРЕМЕШАННЫЕ БУКВЫ\n\nСобери слово: " + " ".join(scrambled))
+
+
+@dp.message(F.text == "📈 Больше или меньше")
+async def higher_lower_game(message: Message):
+    user_id = message.from_user.id
+    ensure_user(user_id, message.from_user.username or message.from_user.full_name)
+    current = random.randint(2, 9)
+    next_value = random.randint(1, 10)
+    while next_value == current:
+        next_value = random.randint(1, 10)
+    active[user_id] = ("higher", current, next_value)
+    await message.answer(
+        f"📈 БОЛЬШЕ ИЛИ МЕНЬШЕ\n\nТекущее число: {current}\nКак думаешь, следующее будет больше или меньше?",
+        reply_markup=simple_game_keyboard("higher", [("up", "⬆️ Больше"), ("down", "⬇️ Меньше")])
+    )
+
+
+@dp.callback_query(F.data.startswith("higher:"))
+async def higher_lower_answer(callback: CallbackQuery):
+    user_id = callback.from_user.id
+    item = active.get(user_id)
+    if not item or item[0] != "higher":
+        await callback.answer("Начни новую игру.", show_alert=True)
+        return
+    active.pop(user_id, None)
+    choice = callback.data.split(":", 1)[1]
+    current, next_value = item[1], item[2]
+    correct = (choice == "up" and next_value > current) or (choice == "down" and next_value < current)
+    if correct:
+        points, coins, xp, doubled = apply_double_reward(user_id, 15, 8, 10)
+        unlocked = reward(user_id, points=points, coins=coins, xp=xp, game=True, win=True)
+        result = f"🎉 Верно! Следующее число: {next_value}.\n+{points} баллов · +{coins} монет · +{xp} XP" + ("\n⚡ Удвоитель сработал!" if doubled else "") + achievement_text(unlocked)
+    else:
+        unlocked = reward(user_id, xp=3, game=True)
+        result = f"😅 Не угадал! Следующее число: {next_value}.\n+3 XP за участие." + achievement_text(unlocked)
+    await callback.message.edit_text("📈 Результат\n\n" + result)
+    await callback.answer()
+
+
+@dp.message()
+async def handle_text_game_answers(message: Message):
+    user_id = message.from_user.id
+    item = active.get(user_id)
+    if not item or item[0] not in ("word", "riddle", "scramble"):
+        return
+    game, expected = item[0], item[1]
+    actual = (message.text or "").strip().casefold().replace("ё", "е")
+    expected_normalized = expected.casefold().replace("ё", "е")
+    active.pop(user_id, None)
+    if actual == expected_normalized:
+        points, coins, xp, doubled = apply_double_reward(user_id, 20, 10, 12)
+        unlocked = reward(user_id, points=points, coins=coins, xp=xp, game=True, win=True)
+        result = f"✅ Правильно! Ответ: {expected}.\n+{points} баллов · +{coins} монет · +{xp} XP" + ("\n⚡ Удвоитель сработал!" if doubled else "") + achievement_text(unlocked)
+    else:
+        unlocked = reward(user_id, xp=3, game=True)
+        result = f"❌ Не угадал. Правильный ответ: {expected}.\n+3 XP за участие." + achievement_text(unlocked)
+    await message.answer(result)
+
+
 async def main():
     init_db()
     bot = Bot(TOKEN)
