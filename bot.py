@@ -97,6 +97,12 @@ RARITY_NAMES = {
     "legendary": "Легендарные", "mythic": "Мифические", "secret": "Секретные"
 }
 
+SHOP_ITEMS = {
+    "hint": ("💡 Подсказка", "Подсказка в следующей викторине", 30),
+    "extra": ("❤️ Второй шанс", "Вторая попытка в игре «Угадай число»", 40),
+    "double": ("⚡ Удвоитель", "Удвоит баллы, монеты и XP за следующую победу", 75),
+}
+
 active = {}
 dp = Dispatcher()
 
@@ -125,6 +131,12 @@ def init_db():
         ach_cols = {row[1] for row in con.execute("PRAGMA table_info(achievements)")}
         if "unlocked_at" not in ach_cols:
             con.execute("ALTER TABLE achievements ADD COLUMN unlocked_at TEXT")
+        con.execute("""CREATE TABLE IF NOT EXISTS inventory (
+            user_id INTEGER NOT NULL,
+            item TEXT NOT NULL,
+            quantity INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY (user_id, item)
+        )""")
 
 
 def ensure_user(user_id, username):
@@ -147,6 +159,69 @@ def level_from_xp(xp):
 def achievement_count(user_id):
     with db() as con:
         return con.execute("SELECT COUNT(*) FROM achievements WHERE user_id=?", (user_id,)).fetchone()[0]
+
+
+def inventory_count(user_id, item):
+    with db() as con:
+        row = con.execute(
+            "SELECT quantity FROM inventory WHERE user_id=? AND item=?",
+            (user_id, item)
+        ).fetchone()
+    return row[0] if row else 0
+
+
+def consume_item(user_id, item):
+    """Атомарно использует один предмет, если он есть."""
+    with db() as con:
+        cur = con.execute(
+            "UPDATE inventory SET quantity=quantity-1 "
+            "WHERE user_id=? AND item=? AND quantity>0",
+            (user_id, item)
+        )
+        return cur.rowcount == 1
+
+
+def shop_keyboard():
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text=f"💡 Подсказка — {SHOP_ITEMS['hint'][2]} 🪙", callback_data="shop:hint")],
+        [InlineKeyboardButton(text=f"❤️ Второй шанс — {SHOP_ITEMS['extra'][2]} 🪙", callback_data="shop:extra")],
+        [InlineKeyboardButton(text=f"⚡ Удвоитель — {SHOP_ITEMS['double'][2]} 🪙", callback_data="shop:double")],
+        [InlineKeyboardButton(text="🔄 Обновить магазин", callback_data="shop:refresh")]
+    ])
+
+
+def inventory_text(user_id):
+    lines = []
+    for key, (name, description, price) in SHOP_ITEMS.items():
+        qty = inventory_count(user_id, key)
+        lines.append(f"{name}: {qty} шт.\n{description}")
+    return "🎒 ТВОЙ ИНВЕНТАРЬ AZERT\n\n" + "\n\n".join(lines)
+
+
+def purchase_item(user_id, item):
+    """Покупает предмет в одной транзакции, не допуская двойного списания."""
+    if item not in SHOP_ITEMS:
+        return False, None
+    price = SHOP_ITEMS[item][2]
+    with db() as con:
+        cur = con.execute(
+            "UPDATE users SET coins=coins-? WHERE user_id=? AND coins>=?",
+            (price, user_id, price)
+        )
+        if cur.rowcount != 1:
+            return False, "Недостаточно монет или профиль не найден."
+        con.execute(
+            "INSERT INTO inventory(user_id, item, quantity) VALUES (?, ?, 1) "
+            "ON CONFLICT(user_id, item) DO UPDATE SET quantity=quantity+1",
+            (user_id, item)
+        )
+    return True, None
+
+
+def apply_double_reward(user_id, points, coins, xp):
+    if consume_item(user_id, "double"):
+        return points * 2, coins * 2, xp * 2, True
+    return points, coins, xp, False
 
 
 def check_achievements(user_id):
@@ -215,7 +290,8 @@ def keyboard():
     return ReplyKeyboardMarkup(keyboard=[
         [KeyboardButton(text="🎮 Игры")],
         [KeyboardButton(text="👤 Мой профиль"), KeyboardButton(text="🏆 Рейтинг")],
-        [KeyboardButton(text="🛒 Магазин"), KeyboardButton(text="🎁 Ежедневный бонус")],
+        [KeyboardButton(text="🛒 Магазин"), KeyboardButton(text="🎒 Инвентарь")],
+        [KeyboardButton(text="🎁 Ежедневный бонус")],
         [KeyboardButton(text="🏅 Достижения")]
     ], resize_keyboard=True)
 
@@ -284,6 +360,54 @@ async def top(message: Message):
     await message.answer(result)
 
 
+@dp.message(F.text == "🛒 Магазин")
+async def shop(message: Message):
+    user_id = message.from_user.id
+    ensure_user(user_id, message.from_user.username or message.from_user.full_name)
+    user = get_user(user_id)
+    await message.answer(
+        "🛒 МАГАЗИН AZERT\n\n"
+        f"Твой баланс: {user[1]} 🪙\n\n"
+        "Выбирай полезные предметы. Покупки сохраняются в инвентаре.",
+        reply_markup=shop_keyboard()
+    )
+
+
+@dp.message(F.text == "🎒 Инвентарь")
+async def inventory(message: Message):
+    user_id = message.from_user.id
+    ensure_user(user_id, message.from_user.username or message.from_user.full_name)
+    await message.answer(inventory_text(user_id))
+
+
+@dp.callback_query(F.data.startswith("shop:"))
+async def shop_callback(callback: CallbackQuery):
+    user_id = callback.from_user.id
+    ensure_user(user_id, callback.from_user.username)
+    action = callback.data.split(":", 1)[1]
+    if action == "refresh":
+        user = get_user(user_id)
+        await callback.message.edit_text(
+            f"🛒 МАГАЗИН AZERT\n\nТвой баланс: {user[1]} 🪙\n\n"
+            "Выбирай полезные предметы. Покупки сохраняются в инвентаре.",
+            reply_markup=shop_keyboard()
+        )
+        await callback.answer("Магазин обновлён")
+        return
+    success, error = purchase_item(user_id, action)
+    if not success:
+        await callback.answer(error or "Покупка не удалась", show_alert=True)
+        return
+    user = get_user(user_id)
+    item_name = SHOP_ITEMS[action][0]
+    await callback.message.edit_text(
+        f"✅ Покупка успешна!\n\n{item_name} добавлен в инвентарь.\n"
+        f"Остаток: {user[1]} 🪙\n\nОткрыть инвентарь: 🎒 Инвентарь",
+        reply_markup=shop_keyboard()
+    )
+    await callback.answer("Предмет куплен!")
+
+
 @dp.message(F.text == "🎁 Ежедневный бонус")
 async def bonus(message: Message):
     user_id = message.from_user.id
@@ -301,8 +425,27 @@ async def quiz(message: Message):
     ensure_user(user_id, message.from_user.username or message.from_user.full_name)
     question, options, correct = random.choice(QUESTIONS)
     active[user_id] = ("quiz", options, correct)
-    markup = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=option, callback_data=f"quiz:{i}")] for i, option in enumerate(options)])
+    markup = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text=option, callback_data=f"quiz:{i}")]
+        for i, option in enumerate(options)
+    ] + [[InlineKeyboardButton(text="💡 Использовать подсказку", callback_data="quiz_hint")]])
     await message.answer(f"❓ {question}", reply_markup=markup)
+
+
+@dp.callback_query(F.data == "quiz_hint")
+async def quiz_hint(callback: CallbackQuery):
+    user_id = callback.from_user.id
+    item = active.get(user_id)
+    if not item or item[0] != "quiz":
+        await callback.answer("Сначала начни викторину.", show_alert=True)
+        return
+    if not consume_item(user_id, "hint"):
+        await callback.answer("У тебя нет подсказок. Их можно купить в магазине.", show_alert=True)
+        return
+    _, options, correct = item
+    wrong_options = [option for i, option in enumerate(options) if i != correct]
+    hint = random.choice(wrong_options)
+    await callback.answer(f"Подсказка: вариант «{hint}» точно неверный.", show_alert=True)
 
 
 @dp.callback_query(F.data.startswith("quiz:"))
@@ -315,8 +458,13 @@ async def answer_quiz(callback: CallbackQuery):
     _, options, correct = item
     chosen = int(callback.data.split(":")[1])
     if chosen == correct:
-        unlocked = reward(user_id, points=10, coins=5, xp=10, game=True, win=True)
-        await callback.message.edit_text("✅ Правильно!\n\n+10 баллов\n+5 монет\n+10 XP" + achievement_text(unlocked))
+        points, coins, xp, doubled = apply_double_reward(user_id, 10, 5, 10)
+        unlocked = reward(user_id, points=points, coins=coins, xp=xp, game=True, win=True)
+        boost_note = "\n⚡ Удвоитель сработал!" if doubled else ""
+        await callback.message.edit_text(
+            f"✅ Правильно!\n\n+{points} баллов\n+{coins} монет\n+{xp} XP"
+            + boost_note + achievement_text(unlocked)
+        )
     else:
         unlocked = reward(user_id, xp=3, game=True)
         await callback.message.edit_text(f"❌ Неверно.\nПравильный ответ: {options[correct]}.\n\n+3 XP за участие." + achievement_text(unlocked))
@@ -328,26 +476,47 @@ async def guess_game(message: Message):
     user_id = message.from_user.id
     ensure_user(user_id, message.from_user.username or message.from_user.full_name)
     number = random.randint(1, 5)
-    active[user_id] = ("guess", number)
+    extra = consume_item(user_id, "extra")
+    attempts = 2 if extra else 1
+    active[user_id] = ("guess", number, attempts)
     buttons = [[InlineKeyboardButton(text=str(i), callback_data=f"guess:{i}") for i in range(1, 6)]]
-    await message.answer("🎯 Я загадал число от 1 до 5.\nПопробуй угадать!", reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
+    intro = "\n❤️ У тебя есть вторая попытка!" if extra else ""
+    await message.answer("🎯 Я загадал число от 1 до 5.\nПопробуй угадать!" + intro, reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
 
 
 @dp.callback_query(F.data.startswith("guess:"))
 async def guess_answer(callback: CallbackQuery):
     user_id = callback.from_user.id
-    item = active.pop(user_id, None)
+    item = active.get(user_id)
     if not item or item[0] != "guess":
         await callback.answer("Начни новую игру.", show_alert=True)
         return
-    number = item[1]
+    number, attempts_left = item[1], item[2]
     chosen = int(callback.data.split(":")[1])
     if chosen == number:
-        unlocked = reward(user_id, points=20, coins=10, xp=20, game=True, win=True)
-        await callback.message.edit_text(f"🎉 Ты угадал! Это было число {number}!\n\n+20 баллов\n+10 монет\n+20 XP" + achievement_text(unlocked))
+        active.pop(user_id, None)
+        points, coins, xp, doubled = apply_double_reward(user_id, 20, 10, 20)
+        unlocked = reward(user_id, points=points, coins=coins, xp=xp, game=True, win=True)
+        boost_note = "\n⚡ Удвоитель сработал!" if doubled else ""
+        await callback.message.edit_text(
+            f"🎉 Ты угадал! Это было число {number}!\n\n"
+            f"+{points} баллов\n+{coins} монет\n+{xp} XP" + boost_note
+            + achievement_text(unlocked)
+        )
+    elif attempts_left > 1:
+        active[user_id] = ("guess", number, attempts_left - 1)
+        buttons = [[InlineKeyboardButton(text=str(i), callback_data=f"guess:{i}") for i in range(1, 6)]]
+        await callback.message.edit_text(
+            f"😅 Не угадал! Осталась ещё одна попытка.\nПопробуй снова!",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons)
+        )
     else:
+        active.pop(user_id, None)
         unlocked = reward(user_id, xp=5, game=True)
-        await callback.message.edit_text(f"😅 Не угадал! Я загадал число {number}.\n\n+5 XP за участие." + achievement_text(unlocked))
+        await callback.message.edit_text(
+            f"😅 Не угадал! Я загадал число {number}.\n\n+5 XP за участие."
+            + achievement_text(unlocked)
+        )
     await callback.answer()
 
 
