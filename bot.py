@@ -1856,22 +1856,24 @@ def duel_move_keyboard(duel_id):
 def make_duel_question(game_key, streak):
     if game_key == "quiz":
         question, options, correct = quiz_question_for_streak(streak)
-        return {"prompt": question, "options": options, "answer": correct, "mode": "choice"}
+        return {"prompt": question, "options": options, "values": [str(i) for i in range(len(options))], "answer": correct, "mode": "choice"}
     if game_key == "guess":
         number = random.randint(1, 5)
-        return {"prompt": "🎯 Угадай число от 1 до 5.", "options": [str(i) for i in range(1, 6)], "answer": number, "mode": "choice"}
+        values = [str(i) for i in range(1, 6)]
+        return {"prompt": "🎯 Угадай число от 1 до 5.", "options": values, "values": values, "answer": number, "mode": "choice"}
     if game_key == "math":
         answer, prompt, markup = make_math_round(streak)
-        options = []
+        options, values = [], []
         for row in markup.inline_keyboard:
             for button in row:
                 if button.callback_data and button.callback_data.startswith("math:"):
                     options.append(button.text)
-        return {"prompt": prompt, "options": options, "answer": answer, "mode": "choice"}
+                    values.append(button.callback_data.split(":", 1)[1])
+        return {"prompt": prompt, "options": options, "values": values, "answer": answer, "mode": "choice"}
     if game_key == "higher":
         current, next_value, _ = make_higher_round(streak)
         answer = "up" if next_value > current else "down"
-        return {"prompt": f"📈 Текущее число: {current}\\nСледующее будет больше или меньше?", "options": ["⬆️ Больше", "⬇️ Меньше"], "values": ["up", "down"], "answer": answer, "next": next_value, "mode": "choice"}
+        return {"prompt": f"📈 Текущее число: {current}\nСледующее будет больше или меньше?", "options": ["⬆️ Больше", "⬇️ Меньше"], "values": ["up", "down"], "answer": answer, "next": next_value, "mode": "choice"}
     expected, prompt = make_text_round(game_key)
     return {"prompt": prompt, "answer": expected, "mode": "text"}
 
@@ -1895,8 +1897,8 @@ async def send_duel_question(bot, duel_id, user_id, game_key, streak, prefix="")
         )
     await bot.send_message(
         user_id,
-        (prefix + "\\n\\n" if prefix else "") + f"⚔️ ДУЭЛЬ · {DUEL_GAME_NAMES[game_key]}\\n"
-        + f"Твоя серия: {streak}\\n\\n" + question["prompt"],
+        (prefix + "\n\n" if prefix else "") + f"⚔️ ДУЭЛЬ · {DUEL_GAME_NAMES[game_key]}\n"
+        + f"Твоя серия: {streak}\n\n" + question["prompt"],
         reply_markup=duel_question_markup(duel_id, question)
     )
 
@@ -1937,13 +1939,13 @@ async def finish_duel_if_ready(bot, duel_id):
         o_result = winner_text if winner == opponent_id else loser_text
         verdict = f"🏆 ПОБЕДИТЕЛЬ: игрок {winner}!"
     summary = (
-        f"⚔️ ДУЭЛЬ ЗАВЕРШЕНА!\\n{game_name}\\n\\n"
-        f"Игрок {challenger_id}: серия {c_score}\\n"
-        f"Игрок {opponent_id}: серия {o_score}\\n\\n{verdict}"
+        f"⚔️ ДУЭЛЬ ЗАВЕРШЕНА!\n{game_name}\n\n"
+        f"Игрок {challenger_id}: серия {c_score}\n"
+        f"Игрок {opponent_id}: серия {o_score}\n\n{verdict}"
     )
     for player_id, personal in ((challenger_id, c_result), (opponent_id, o_result)):
         try:
-            await bot.send_message(player_id, summary + "\\n\\n" + personal)
+            await bot.send_message(player_id, summary + "\n\n" + personal)
         except Exception:
             pass
 
@@ -1960,7 +1962,7 @@ async def end_duel_run(bot, duel_id, user_id, game_key, streak, reason):
         ).fetchone()
     await bot.send_message(
         user_id,
-        f"🏁 Твоя серия завершена: {streak}.\\n{reason}\\nОжидаем результат соперника."
+        f"🏁 Твоя серия завершена: {streak}.\n{reason}\nОжидаем результат соперника."
     )
     if other and other[1]:
         await finish_duel_if_ready(bot, duel_id)
@@ -2026,7 +2028,7 @@ async def duel_callback(callback: CallbackQuery):
         try:
             await callback.bot.send_message(
                 opponent_id,
-                f"⚔️ ТЕБЯ ВЫЗВАЛИ НА ДУЭЛЬ!\\n\\nИгрок {callback.from_user.full_name} предлагает сыграть: {DUEL_GAME_NAMES[game_key]}.",
+                f"⚔️ ТЕБЯ ВЫЗВАЛИ НА ДУЭЛЬ!\n\nИгрок {callback.from_user.full_name} предлагает сыграть: {DUEL_GAME_NAMES[game_key]}.",
                 reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
                     InlineKeyboardButton(text="✅ Принять", callback_data=f"duel:accept:{duel_id}"),
                     InlineKeyboardButton(text="❌ Отклонить", callback_data=f"duel:decline:{duel_id}")
@@ -2176,14 +2178,14 @@ async def duel_callback(callback: CallbackQuery):
             opponent_text = "🏆 Ты победил! +30 баллов · +15 монет · +20 XP" + achievement_text(o_reward)
             challenger_text = "😅 В этот раз победил соперник. +5 XP за участие." + achievement_text(c_reward)
         final_text = (
-            f"⚔️ ДУЭЛЬ ЗАВЕРШЕНА!\\n\\n"
-            f"Игрок {challenger_id}: {DUEL_MOVES[challenger_move]}\\n"
-            f"Игрок {opponent_id}: {DUEL_MOVES[opponent_move]}\\n\\n{result}"
+            f"⚔️ ДУЭЛЬ ЗАВЕРШЕНА!\n\n"
+            f"Игрок {challenger_id}: {DUEL_MOVES[challenger_move]}\n"
+            f"Игрок {opponent_id}: {DUEL_MOVES[opponent_move]}\n\n{result}"
         )
         await callback.answer("Дуэль завершена!")
         for player_id, personal_result in ((challenger_id, challenger_text), (opponent_id, opponent_text)):
             try:
-                await callback.bot.send_message(player_id, final_text + "\\n\\n" + personal_result)
+                await callback.bot.send_message(player_id, final_text + "\n\n" + personal_result)
             except Exception:
                 pass
         try:
