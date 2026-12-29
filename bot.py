@@ -648,7 +648,7 @@ async def start(message: Message):
 
 @dp.message(Command("help"))
 async def help_cmd(message: Message):
-    await message.answer("Команды:\n/start — главное меню\n/me — профиль\n/top — рейтинг\n/friends — друзья\n/friend_add ID — отправить заявку в друзья")
+    await message.answer("Команды:\n/start — главное меню\n/me — профиль\n/top — рейтинг\n/id — узнать свой Telegram ID\n/friends — друзья\n/friend_add ID — отправить заявку в друзья")
 
 
 @dp.message(Command("me"))
@@ -1331,6 +1331,11 @@ async def open_friends(message: Message):
     await message.answer(friends_screen_text(user_id), reply_markup=friends_keyboard(user_id))
 
 
+@dp.message(Command("id"))
+async def show_telegram_id(message: Message):
+    await message.answer(f"Твой Telegram ID: `{message.from_user.id}`\nОтправь его другу, чтобы он мог добавить тебя в AZERT.")
+
+
 @dp.message(Command("friend_add"))
 async def add_friend(message: Message):
     user_id = message.from_user.id
@@ -1370,6 +1375,13 @@ async def add_friend(message: Message):
         )
     if cur.rowcount:
         await message.answer("📨 Заявка отправлена! Когда игрок примет её, он появится в твоём списке друзей.")
+        try:
+            await message.bot.send_message(
+                target_id,
+                "📨 У тебя новая заявка в друзья AZERT! Открой бота и нажми «👥 Друзья», чтобы принять её."
+            )
+        except Exception:
+            pass
     else:
         await message.answer("Ты уже отправил этому игроку заявку.")
 
