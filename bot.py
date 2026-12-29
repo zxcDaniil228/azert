@@ -944,6 +944,12 @@ def record_answer_streak(user_id, streak):
         )
 
 
+def quiz_question_for_streak(streak):
+    # Каждые два правильных ответа убираем часть самых простых вопросов из выборки.
+    first_allowed = min(streak // 2, len(QUESTIONS) - 1)
+    return random.choice(QUESTIONS[first_allowed:])
+
+
 def quiz_markup(options):
     return InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text=option, callback_data=f"quiz:{i}")]
@@ -1006,7 +1012,7 @@ def streak_progress_text(streak):
 async def quiz(message: Message):
     user_id = message.from_user.id
     ensure_user(user_id, message.from_user.username or message.from_user.full_name)
-    question, options, correct = random.choice(QUESTIONS)
+    question, options, correct = quiz_question_for_streak(0)
     active[user_id] = ("quiz", options, correct, 0)
     await message.answer("🎮 ВИКТОРИНА AZERT\n\n" + question, reply_markup=quiz_markup(options))
 
@@ -1041,7 +1047,7 @@ async def answer_quiz(callback: CallbackQuery):
         record_answer_streak(user_id, streak)
         points, coins, xp, doubled = apply_double_reward(user_id, 10, 5, 10)
         unlocked = reward(user_id, points=points, coins=coins, xp=xp, game=(streak == 1))
-        question, next_options, next_correct = random.choice(QUESTIONS)
+        question, next_options, next_correct = quiz_question_for_streak(streak)
         active[user_id] = ("quiz", next_options, next_correct, streak)
         boost_note = "\n⚡ Удвоитель сработал!" if doubled else ""
         await callback.message.edit_text(
