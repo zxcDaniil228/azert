@@ -154,6 +154,12 @@ def init_db():
             claimed_at TEXT DEFAULT CURRENT_TIMESTAMP,
             PRIMARY KEY (user_id, level)
         )""")
+        con.execute("""CREATE TABLE IF NOT EXISTS streak_milestone_rewards (
+            user_id INTEGER NOT NULL,
+            milestone INTEGER NOT NULL,
+            claimed_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (user_id, milestone)
+        )""")
 
 
 def ensure_user(user_id, username):
@@ -308,6 +314,8 @@ def achievement_text(unlocked):
             name, detail, rarity = item
             if rarity == "level_reward":
                 lines.append(f"{name}!\n🎁 Награда за уровень: {detail}")
+            elif rarity == "special_reward":
+                lines.append(f"{name}!\n🎁 Особая награда за серию: {detail}")
             else:
                 lines.append(f"{name} — {RARITY_NAMES.get(rarity, rarity)}")
         else:
@@ -468,9 +476,29 @@ def claim_bonus(user_id):
         con.execute("""UPDATE users SET points=points+?, coins=coins+?, xp=xp+15,
             last_bonus=?, bonus_total=bonus_total+1 WHERE user_id=?""",
             (20 + extra_points, 10 + extra_coins, today_s, user_id))
+        milestone_notifications = []
+        streak_milestones = {
+            14: (50, 100, "🗓️ Две недели с AZERT"),
+            30: (150, 250, "☀️ Месяц с AZERT"),
+            100: (500, 1000, "🌞 Легендарная серия AZERT"),
+        }
+        for milestone, (bonus_points, bonus_coins, title) in streak_milestones.items():
+            if streak >= milestone:
+                cur = con.execute(
+                    "INSERT OR IGNORE INTO streak_milestone_rewards(user_id, milestone) VALUES (?, ?)",
+                    (user_id, milestone)
+                )
+                if cur.rowcount:
+                    con.execute(
+                        "UPDATE users SET points=points+?, coins=coins+? WHERE user_id=?",
+                        (bonus_points, bonus_coins, user_id)
+                    )
+                    milestone_notifications.append(
+                        (title, f"+{bonus_points} баллов и +{bonus_coins} монет", "special_reward")
+                    )
     add_daily_progress(user_id, points=20 + extra_points, bonus=1)
     level_notifications = grant_level_rewards(user_id, old_xp, old_xp + 15)
-    return True, level_notifications
+    return True, milestone_notifications + level_notifications
 
 
 def keyboard():
@@ -602,8 +630,8 @@ async def bonus(message: Message):
     ensure_user(user_id, message.from_user.username or message.from_user.full_name)
     bonus_result = claim_bonus(user_id)
     if bonus_result:
-        _, level_notifications = bonus_result
-        unlocked = check_achievements(user_id) + level_notifications
+        _, bonus_notifications = bonus_result
+        unlocked = check_achievements(user_id) + bonus_notifications
         user = get_user(user_id)
         streak = user[5]
         streak_day, (extra_points, extra_coins) = bonus_streak_reward(streak)
