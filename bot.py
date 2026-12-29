@@ -1360,14 +1360,14 @@ async def rps_answer(callback: CallbackQuery):
     names = {"rock": "✊ Камень", "scissors": "✌️ Ножницы", "paper": "📄 Бумага"}
     wins = {("rock", "scissors"), ("scissors", "paper"), ("paper", "rock")}
     if player == bot_move:
-        reward(user_id, xp=2, game=True)
+        reward(user_id, xp=2, game=True, game_name="Камень, ножницы, бумага")
         result = "🤝 Ничья! +2 XP за участие."
     elif (player, bot_move) in wins:
         points, coins, xp, doubled = apply_double_reward(user_id, 15, 8, 10)
         unlocked = reward(user_id, points=points, coins=coins, xp=xp, game=True, win=True)
         result = f"🏆 Ты победил!\n+{points} баллов · +{coins} монет · +{xp} XP" + ("\n⚡ Удвоитель сработал!" if doubled else "") + achievement_text(unlocked)
     else:
-        unlocked = reward(user_id, xp=3, game=True)
+        unlocked = reward(user_id, xp=3, game=True, game_name="Камень, ножницы, бумага")
         result = "😅 В этот раз победил бот. +3 XP за участие." + achievement_text(unlocked)
     await callback.message.edit_text(
         f"Твой ход: {names.get(player, player)}\nМой ход: {names[bot_move]}\n\n{result}"
@@ -1463,7 +1463,7 @@ async def memory_answer(callback: CallbackQuery):
     if len(matched) == 6:
         active.pop(user_id, None)
         points, coins, xp, doubled = apply_double_reward(user_id, 25, 12, 15)
-        unlocked = reward(user_id, points=points, coins=coins, xp=xp, game=True, win=True)
+        unlocked = reward(user_id, points=points, coins=coins, xp=xp, game=True, win=True, game_name="Найди пару")
         await callback.message.edit_text(
             f"🧠 Все пары найдены!\n+{points} баллов · +{coins} монет · +{xp} XP"
             + ("\n⚡ Удвоитель сработал!" if doubled else "") + achievement_text(unlocked)
@@ -1495,7 +1495,7 @@ async def luck_game(message: Message):
         ("🚀 Сегодня можно покорить новые вершины!", 25, 5, 12),
     ]
     phrase, points, coins, xp = random.choice(outcomes)
-    unlocked = reward(user_id, points=points, coins=coins, xp=xp, game=True, win=True)
+    unlocked = reward(user_id, points=points, coins=coins, xp=xp, game=True, win=True, game_name="Удача дня")
     await message.answer(f"🍀 УДАЧА ДНЯ\n\n{phrase}\n\n+{points} баллов · +{coins} монет · +{xp} XP" + achievement_text(unlocked))
 
 
