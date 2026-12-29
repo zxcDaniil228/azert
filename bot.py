@@ -160,6 +160,21 @@ def init_db():
             claimed_at TEXT DEFAULT CURRENT_TIMESTAMP,
             PRIMARY KEY (user_id, milestone)
         )""")
+        con.execute("""CREATE TABLE IF NOT EXISTS friends (
+            user_low INTEGER NOT NULL,
+            user_high INTEGER NOT NULL,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (user_low, user_high),
+            CHECK (user_low < user_high)
+        )""")
+        con.execute("""CREATE TABLE IF NOT EXISTS friend_requests (
+            from_id INTEGER NOT NULL,
+            to_id INTEGER NOT NULL,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (from_id, to_id),
+            CHECK (from_id != to_id)
+        )""")
+        con.execute("CREATE INDEX IF NOT EXISTS idx_friend_requests_to ON friend_requests(to_id)")
 
 
 def ensure_user(user_id, username):
@@ -599,6 +614,7 @@ def keyboard():
         [KeyboardButton(text="🛒 Магазин"), KeyboardButton(text="🎒 Инвентарь")],
         [KeyboardButton(text="🎁 Ежедневный бонус"), KeyboardButton(text="🎁 Серия наград")],
         [KeyboardButton(text="📜 Ежедневные задания")],
+        [KeyboardButton(text="👥 Друзья")],
         [KeyboardButton(text="🏅 Достижения")]
     ], resize_keyboard=True)
 
@@ -632,7 +648,7 @@ async def start(message: Message):
 
 @dp.message(Command("help"))
 async def help_cmd(message: Message):
-    await message.answer("Команды:\n/start — главное меню\n/me — профиль\n/top — рейтинг")
+    await message.answer("Команды:\n/start — главное меню\n/me — профиль\n/top — рейтинг\n/friends — друзья\n/friend_add ID — отправить заявку в друзья")
 
 
 @dp.message(Command("me"))
@@ -1234,6 +1250,217 @@ async def higher_lower_answer(callback: CallbackQuery):
         result = f"😅 Не угадал! Следующее число: {next_value}.\n+3 XP за участие." + achievement_text(unlocked)
     await callback.message.edit_text("📈 Результат\n\n" + result)
     await callback.answer()
+
+
+def friend_pair(user_a, user_b):
+    return (min(user_a, user_b), max(user_a, user_b))
+
+
+def get_friends(user_id):
+    with db() as con:
+        rows = con.execute("""
+            SELECT u.user_id, u.username, u.points, u.coins, u.xp, u.games, u.wins
+            FROM friends f
+            JOIN users u ON u.user_id = CASE
+                WHEN f.user_low=? THEN f.user_high ELSE f.user_low END
+            WHERE f.user_low=? OR f.user_high=?
+            ORDER BY u.points DESC
+        """, (user_id, user_id, user_id)).fetchall()
+    return rows
+
+
+def friends_screen_text(user_id):
+    friends = get_friends(user_id)
+    with db() as con:
+        incoming = con.execute("""
+            SELECT r.from_id, u.username
+            FROM friend_requests r JOIN users u ON u.user_id=r.from_id
+            WHERE r.to_id=? ORDER BY r.created_at
+        """, (user_id,)).fetchall()
+        outgoing = con.execute("""
+            SELECT r.to_id, u.username
+            FROM friend_requests r JOIN users u ON u.user_id=r.to_id
+            WHERE r.from_id=? ORDER BY r.created_at
+        """, (user_id,)).fetchall()
+
+    text_result = "👥 ДРУЗЬЯ AZERT\n\n"
+    if friends:
+        text_result += f"🤝 Твои друзья: {len(friends)}\n"
+        for _, name, points, _, _, _, _ in friends:
+            text_result += f"• {name or 'Игрок'} — {points} баллов\n"
+    else:
+        text_result += "У тебя пока нет друзей.\n"
+    if incoming:
+        text_result += f"\n📩 Входящие заявки: {len(incoming)}"
+        for _, name in incoming:
+            text_result += f"\n• {name or 'Игрок'}"
+    if outgoing:
+        text_result += f"\n\n⏳ Ожидают ответа: {len(outgoing)}"
+        for _, name in outgoing:
+            text_result += f"\n• {name or 'Игрок'}"
+    text_result += "\n\nЧтобы добавить игрока: /friend_add TELEGRAM_ID"
+    return text_result
+
+
+def friends_keyboard(user_id):
+    rows = []
+    with db() as con:
+        incoming = con.execute(
+            "SELECT from_id FROM friend_requests WHERE to_id=? ORDER BY created_at",
+            (user_id,)
+        ).fetchall()
+    for (from_id,) in incoming:
+        rows.append([
+            InlineKeyboardButton(text=f"✅ Принять {from_id}", callback_data=f"friend:accept:{from_id}"),
+            InlineKeyboardButton(text="❌ Отклонить", callback_data=f"friend:decline:{from_id}")
+        ])
+    for friend_id, name, *_ in get_friends(user_id):
+        rows.append([
+            InlineKeyboardButton(text=f"👤 {name or friend_id}", callback_data=f"friend:view:{friend_id}"),
+            InlineKeyboardButton(text="➖ Удалить", callback_data=f"friend:remove:{friend_id}")
+        ])
+    rows.append([InlineKeyboardButton(text="🏆 Рейтинг друзей", callback_data="friend:rating")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+@dp.message(F.text == "👥 Друзья")
+@dp.message(Command("friends"))
+async def open_friends(message: Message):
+    user_id = message.from_user.id
+    ensure_user(user_id, message.from_user.username or message.from_user.full_name)
+    await message.answer(friends_screen_text(user_id), reply_markup=friends_keyboard(user_id))
+
+
+@dp.message(Command("friend_add"))
+async def add_friend(message: Message):
+    user_id = message.from_user.id
+    ensure_user(user_id, message.from_user.username or message.from_user.full_name)
+    parts = (message.text or "").split(maxsplit=1)
+    if len(parts) < 2 or not parts[1].strip().isdigit():
+        await message.answer("Укажи Telegram ID игрока.\nПример: /friend_add 123456789")
+        return
+    target_id = int(parts[1].strip())
+    if target_id == user_id:
+        await message.answer("Себя добавлять в друзья нельзя 🙂")
+        return
+    with db() as con:
+        target = con.execute("SELECT user_id FROM users WHERE user_id=?", (target_id,)).fetchone()
+        if not target:
+            await message.answer("Игрок пока не зарегистрирован в AZERT. Попроси его открыть бота и нажать /start.")
+            return
+        low, high = friend_pair(user_id, target_id)
+        if con.execute(
+            "SELECT 1 FROM friends WHERE user_low=? AND user_high=?", (low, high)
+        ).fetchone():
+            await message.answer("Вы уже друзья! 🤝")
+            return
+        reverse = con.execute(
+            "SELECT 1 FROM friend_requests WHERE from_id=? AND to_id=?",
+            (target_id, user_id)
+        ).fetchone()
+        if reverse:
+            con.execute("INSERT OR IGNORE INTO friends(user_low, user_high) VALUES (?, ?)", (low, high))
+            con.execute("DELETE FROM friend_requests WHERE from_id=? AND to_id=?", (target_id, user_id))
+            con.execute("DELETE FROM friend_requests WHERE from_id=? AND to_id=?", (user_id, target_id))
+            await message.answer("🎉 У вас уже была встречная заявка — теперь вы друзья!")
+            return
+        cur = con.execute(
+            "INSERT OR IGNORE INTO friend_requests(from_id, to_id) VALUES (?, ?)",
+            (user_id, target_id)
+        )
+    if cur.rowcount:
+        await message.answer("📨 Заявка отправлена! Когда игрок примет её, он появится в твоём списке друзей.")
+    else:
+        await message.answer("Ты уже отправил этому игроку заявку.")
+
+
+@dp.callback_query(F.data.startswith("friend:"))
+async def friend_callback(callback: CallbackQuery):
+    user_id = callback.from_user.id
+    ensure_user(user_id, callback.from_user.username or callback.from_user.full_name)
+    parts = callback.data.split(":")
+    action = parts[1]
+
+    if action in ("accept", "decline"):
+        other_id = int(parts[2])
+        with db() as con:
+            request = con.execute(
+                "SELECT 1 FROM friend_requests WHERE from_id=? AND to_id=?",
+                (other_id, user_id)
+            ).fetchone()
+            if not request:
+                await callback.answer("Заявка уже обработана.", show_alert=True)
+                return
+            if action == "accept":
+                low, high = friend_pair(user_id, other_id)
+                con.execute(
+                    "INSERT OR IGNORE INTO friends(user_low, user_high) VALUES (?, ?)",
+                    (low, high)
+                )
+                notice = "Теперь вы друзья! 🤝"
+            else:
+                notice = "Заявка отклонена."
+            con.execute(
+                "DELETE FROM friend_requests WHERE from_id=? AND to_id=?",
+                (other_id, user_id)
+            )
+        await callback.message.edit_text(
+            friends_screen_text(user_id), reply_markup=friends_keyboard(user_id)
+        )
+        await callback.answer(notice)
+        return
+
+    if action == "view":
+        other_id = int(parts[2])
+        with db() as con:
+            row = con.execute("""
+                SELECT user_id, username, points, coins, xp, games, wins
+                FROM users WHERE user_id=?
+            """, (other_id,)).fetchone()
+            relation = con.execute("""
+                SELECT 1 FROM friends
+                WHERE user_low=? AND user_high=?
+            """, friend_pair(user_id, other_id)).fetchone()
+        if not row or not relation:
+            await callback.answer("Этот игрок не найден в твоём списке друзей.", show_alert=True)
+            return
+        _, name, points, coins, xp, games, wins = row
+        await callback.message.answer(
+            f"👤 ПРОФИЛЬ ДРУГА\n\n{name or 'Игрок'}\n"
+            f"⭐ Баллы: {points}\n🪙 Монеты: {coins}\n✨ XP: {xp}\n"
+            f"🎮 Игр: {games}\n🏆 Побед: {wins}"
+        )
+        await callback.answer()
+        return
+
+    if action == "remove":
+        other_id = int(parts[2])
+        low, high = friend_pair(user_id, other_id)
+        with db() as con:
+            cur = con.execute(
+                "DELETE FROM friends WHERE user_low=? AND user_high=?", (low, high)
+            )
+        await callback.message.edit_text(
+            friends_screen_text(user_id), reply_markup=friends_keyboard(user_id)
+        )
+        await callback.answer("Друг удалён." if cur.rowcount else "Эта связь уже удалена.")
+        return
+
+    if action == "rating":
+        friends = get_friends(user_id)
+        own = get_user(user_id)
+        ranking = [(callback.from_user.full_name, own[0])] + [
+            (name or "Игрок", points) for _, name, points, *_ in friends
+        ]
+        ranking.sort(key=lambda item: item[1], reverse=True)
+        result = "🏆 РЕЙТИНГ ДРУЗЕЙ AZERT\n\n"
+        for place, (name, points) in enumerate(ranking, 1):
+            result += f"{place}. {name}: {points} баллов\n"
+        await callback.message.answer(result)
+        await callback.answer()
+        return
+
+    await callback.answer("Неизвестное действие.", show_alert=True)
 
 
 @dp.message()
