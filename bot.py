@@ -3,6 +3,7 @@ import os
 import random
 import sqlite3
 import asyncio
+import json
 from datetime import date, datetime, timedelta
 
 from aiogram import Bot, Dispatcher, F
@@ -223,6 +224,18 @@ def init_db():
             created_at TEXT DEFAULT CURRENT_TIMESTAMP
         )""")
         con.execute("CREATE INDEX IF NOT EXISTS idx_duels_players ON duels(challenger_id, opponent_id, status)")
+        duel_columns = {row[1] for row in con.execute("PRAGMA table_info(duels)")}
+        if "game_key" not in duel_columns:
+            con.execute("ALTER TABLE duels ADD COLUMN game_key TEXT DEFAULT 'rps'")
+        con.execute("""CREATE TABLE IF NOT EXISTS duel_runs (
+            duel_id INTEGER NOT NULL,
+            user_id INTEGER NOT NULL,
+            game_key TEXT NOT NULL,
+            streak INTEGER NOT NULL DEFAULT 0,
+            question_json TEXT,
+            finished INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY (duel_id, user_id)
+        )""")
         con.execute("""CREATE TABLE IF NOT EXISTS activity_log (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             user_id INTEGER NOT NULL,
@@ -1806,6 +1819,158 @@ def duel_move_keyboard(duel_id):
     ]])
 
 
+DUEL_GAME_NAMES = {
+    "quiz": "🎮 Викторина",
+    "guess": "🎯 Угадай число",
+    "word": "🔤 Угадай слово",
+    "math": "🧮 Математический спринт",
+    "riddle": "❓ Загадки",
+    "scramble": "🔠 Перемешанные буквы",
+    "higher": "📈 Больше или меньше",
+    "rps": "✊ Камень, ножницы, бумага",
+}
+DUEL_GAME_KEYS = ("quiz", "guess", "word", "math", "riddle", "scramble", "higher", "rps")
+
+
+def duel_game_keyboard(opponent_id):
+    labels = [
+        ("quiz", "🎮 Викторина"), ("guess", "🎯 Угадай число"),
+        ("word", "🔤 Угадай слово"), ("math", "🧮 Математика"),
+        ("riddle", "❓ Загадки"), ("scramble", "🔠 Буквы"),
+        ("higher", "📈 Больше или меньше"), ("rps", "✊ КНБ — один ход"),
+    ]
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text=label, callback_data=f"duel:choose:{opponent_id}:{key}")]
+        for key, label in labels
+    ])
+
+
+def duel_move_keyboard(duel_id):
+    return InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(text="✊ Камень", callback_data=f"duel:move:{duel_id}:rock"),
+        InlineKeyboardButton(text="✌️ Ножницы", callback_data=f"duel:move:{duel_id}:scissors"),
+        InlineKeyboardButton(text="📄 Бумага", callback_data=f"duel:move:{duel_id}:paper"),
+    ]])
+
+
+def make_duel_question(game_key, streak):
+    if game_key == "quiz":
+        question, options, correct = quiz_question_for_streak(streak)
+        return {"prompt": question, "options": options, "answer": correct, "mode": "choice"}
+    if game_key == "guess":
+        number = random.randint(1, 5)
+        return {"prompt": "🎯 Угадай число от 1 до 5.", "options": [str(i) for i in range(1, 6)], "answer": number, "mode": "choice"}
+    if game_key == "math":
+        answer, prompt, markup = make_math_round(streak)
+        options = []
+        for row in markup.inline_keyboard:
+            for button in row:
+                if button.callback_data and button.callback_data.startswith("math:"):
+                    options.append(button.text)
+        return {"prompt": prompt, "options": options, "answer": answer, "mode": "choice"}
+    if game_key == "higher":
+        current, next_value, _ = make_higher_round(streak)
+        answer = "up" if next_value > current else "down"
+        return {"prompt": f"📈 Текущее число: {current}\\nСледующее будет больше или меньше?", "options": ["⬆️ Больше", "⬇️ Меньше"], "values": ["up", "down"], "answer": answer, "next": next_value, "mode": "choice"}
+    expected, prompt = make_text_round(game_key)
+    return {"prompt": prompt, "answer": expected, "mode": "text"}
+
+
+def duel_question_markup(duel_id, question):
+    if question["mode"] != "choice":
+        return None
+    values = question.get("values", question["options"])
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text=str(label), callback_data=f"duel:answer:{duel_id}:{value}")]
+        for label, value in zip(question["options"], values)
+    ])
+
+
+async def send_duel_question(bot, duel_id, user_id, game_key, streak, prefix=""):
+    question = make_duel_question(game_key, streak)
+    with db() as con:
+        con.execute(
+            "UPDATE duel_runs SET streak=?, question_json=?, finished=0 WHERE duel_id=? AND user_id=?",
+            (streak, json.dumps(question, ensure_ascii=False), duel_id, user_id)
+        )
+    await bot.send_message(
+        user_id,
+        (prefix + "\\n\\n" if prefix else "") + f"⚔️ ДУЭЛЬ · {DUEL_GAME_NAMES[game_key]}\\n"
+        + f"Твоя серия: {streak}\\n\\n" + question["prompt"],
+        reply_markup=duel_question_markup(duel_id, question)
+    )
+
+
+async def finish_duel_if_ready(bot, duel_id):
+    with db() as con:
+        duel = con.execute(
+            "SELECT challenger_id, opponent_id, status, game_key FROM duels WHERE duel_id=?",
+            (duel_id,)
+        ).fetchone()
+        if not duel or duel[2] != "active":
+            return
+        challenger_id, opponent_id, _, game_key = duel
+        runs = con.execute(
+            "SELECT user_id, streak, finished FROM duel_runs WHERE duel_id=?",
+            (duel_id,)
+        ).fetchall()
+        if len(runs) != 2 or not all(row[2] for row in runs):
+            return
+        con.execute("UPDATE duels SET status='finished' WHERE duel_id=? AND status='active'", (duel_id,))
+    scores = {row[0]: row[1] for row in runs}
+    c_score, o_score = scores[challenger_id], scores[opponent_id]
+    game_name = DUEL_GAME_NAMES.get(game_key, game_key)
+    if c_score == o_score:
+        c_reward = reward(challenger_id, xp=5, game=True, game_name=f"Дуэль: {game_name}")
+        o_reward = reward(opponent_id, xp=5, game=True, game_name=f"Дуэль: {game_name}")
+        c_result = "🤝 Ничья! +5 XP за участие." + achievement_text(c_reward)
+        o_result = "🤝 Ничья! +5 XP за участие." + achievement_text(o_reward)
+        verdict = "🤝 НИЧЬЯ!"
+    else:
+        winner = challenger_id if c_score > o_score else opponent_id
+        loser = opponent_id if winner == challenger_id else challenger_id
+        w_reward = reward(winner, points=30, coins=15, xp=20, game=True, win=True, game_name=f"Дуэль: {game_name}")
+        l_reward = reward(loser, xp=5, game=True, game_name=f"Дуэль: {game_name}")
+        winner_text = "🏆 Ты победил! +30 баллов · +15 монет · +20 XP" + achievement_text(w_reward)
+        loser_text = "😅 Победил соперник. +5 XP за участие." + achievement_text(l_reward)
+        c_result = winner_text if winner == challenger_id else loser_text
+        o_result = winner_text if winner == opponent_id else loser_text
+        verdict = f"🏆 ПОБЕДИТЕЛЬ: игрок {winner}!"
+    summary = (
+        f"⚔️ ДУЭЛЬ ЗАВЕРШЕНА!\\n{game_name}\\n\\n"
+        f"Игрок {challenger_id}: серия {c_score}\\n"
+        f"Игрок {opponent_id}: серия {o_score}\\n\\n{verdict}"
+    )
+    for player_id, personal in ((challenger_id, c_result), (opponent_id, o_result)):
+        try:
+            await bot.send_message(player_id, summary + "\\n\\n" + personal)
+        except Exception:
+            pass
+
+
+async def end_duel_run(bot, duel_id, user_id, game_key, streak, reason):
+    with db() as con:
+        con.execute(
+            "UPDATE duel_runs SET streak=?, finished=1 WHERE duel_id=? AND user_id=?",
+            (streak, duel_id, user_id)
+        )
+        other = con.execute(
+            "SELECT user_id, finished FROM duel_runs WHERE duel_id=? AND user_id!=?",
+            (duel_id, user_id)
+        ).fetchone()
+    await bot.send_message(
+        user_id,
+        f"🏁 Твоя серия завершена: {streak}.\\n{reason}\\nОжидаем результат соперника."
+    )
+    if other and other[1]:
+        await finish_duel_if_ready(bot, duel_id)
+    elif other:
+        try:
+            await bot.send_message(other[0], "⚔️ Соперник завершил свою серию. Продолжай, пока не ошибёшься!")
+        except Exception:
+            pass
+
+
 @dp.callback_query(F.data.startswith("duel:"))
 async def duel_callback(callback: CallbackQuery):
     user_id = callback.from_user.id
@@ -1819,33 +1984,56 @@ async def duel_callback(callback: CallbackQuery):
             is_friend = con.execute(
                 "SELECT 1 FROM friends WHERE user_low=? AND user_high=?", (low, high)
             ).fetchone()
-            if not is_friend:
-                await callback.answer("Вы должны быть друзьями, чтобы начать дуэль.", show_alert=True)
-                return
             pending = con.execute("""
                 SELECT 1 FROM duels WHERE status IN ('pending', 'active')
                 AND ((challenger_id=? AND opponent_id=?) OR (challenger_id=? AND opponent_id=?))
             """, (user_id, opponent_id, opponent_id, user_id)).fetchone()
-            if pending:
-                await callback.answer("Между вами уже есть незавершённая дуэль.", show_alert=True)
+        if not is_friend:
+            await callback.answer("Вы должны быть друзьями, чтобы начать дуэль.", show_alert=True)
+            return
+        if pending:
+            await callback.answer("Между вами уже есть незавершённая дуэль.", show_alert=True)
+            return
+        await callback.message.answer(
+            "⚔️ Выбери игру для дуэли с другом:",
+            reply_markup=duel_game_keyboard(opponent_id)
+        )
+        await callback.answer()
+        return
+
+    if action == "choose":
+        opponent_id, game_key = int(parts[2]), parts[3]
+        if game_key not in DUEL_GAME_KEYS:
+            await callback.answer("Неизвестная игра.", show_alert=True)
+            return
+        low, high = friend_pair(user_id, opponent_id)
+        with db() as con:
+            is_friend = con.execute(
+                "SELECT 1 FROM friends WHERE user_low=? AND user_high=?", (low, high)
+            ).fetchone()
+            pending = con.execute("""
+                SELECT 1 FROM duels WHERE status IN ('pending', 'active')
+                AND ((challenger_id=? AND opponent_id=?) OR (challenger_id=? AND opponent_id=?))
+            """, (user_id, opponent_id, opponent_id, user_id)).fetchone()
+            if not is_friend or pending:
+                await callback.answer("Нельзя отправить вызов: проверьте дружбу и активные дуэли.", show_alert=True)
                 return
             cur = con.execute(
-                "INSERT INTO duels(challenger_id, opponent_id, status) VALUES (?, ?, 'pending')",
-                (user_id, opponent_id)
+                "INSERT INTO duels(challenger_id, opponent_id, status, game_key) VALUES (?, ?, 'pending', ?)",
+                (user_id, opponent_id, game_key)
             )
             duel_id = cur.lastrowid
         try:
             await callback.bot.send_message(
                 opponent_id,
-                f"⚔️ ТЕБЯ ВЫЗВАЛИ НА ДУЭЛЬ!\n\n"
-                f"Игрок {callback.from_user.full_name} предлагает сыграть в «Камень, ножницы, бумага».",
+                f"⚔️ ТЕБЯ ВЫЗВАЛИ НА ДУЭЛЬ!\\n\\nИгрок {callback.from_user.full_name} предлагает сыграть: {DUEL_GAME_NAMES[game_key]}.",
                 reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
                     InlineKeyboardButton(text="✅ Принять", callback_data=f"duel:accept:{duel_id}"),
                     InlineKeyboardButton(text="❌ Отклонить", callback_data=f"duel:decline:{duel_id}")
                 ]])
             )
             await callback.answer("Вызов отправлен! ⚔️")
-            await callback.message.answer("📨 Вызов отправлен другу. Ждём ответа!")
+            await callback.message.edit_text(f"📨 Вызов на игру «{DUEL_GAME_NAMES[game_key]}» отправлен. Ждём ответа!")
         except Exception:
             with db() as con:
                 con.execute("UPDATE duels SET status='cancelled' WHERE duel_id=?", (duel_id,))
@@ -1856,13 +2044,13 @@ async def duel_callback(callback: CallbackQuery):
         duel_id = int(parts[2])
         with db() as con:
             duel = con.execute(
-                "SELECT challenger_id, opponent_id, status FROM duels WHERE duel_id=?",
+                "SELECT challenger_id, opponent_id, status, COALESCE(game_key, 'rps') FROM duels WHERE duel_id=?",
                 (duel_id,)
             ).fetchone()
             if not duel or duel[1] != user_id or duel[2] != "pending":
                 await callback.answer("Этот вызов уже недействителен.", show_alert=True)
                 return
-            challenger_id, opponent_id, _ = duel
+            challenger_id, opponent_id, _, game_key = duel
             new_status = "active" if action == "accept" else "declined"
             con.execute("UPDATE duels SET status=? WHERE duel_id=?", (new_status, duel_id))
         if action == "decline":
@@ -1873,17 +2061,62 @@ async def duel_callback(callback: CallbackQuery):
                 pass
             await callback.message.edit_text("Ты отклонил вызов на дуэль.")
             return
-        await callback.answer("Дуэль началась! Выбирай ход ⚔️")
-        await callback.message.edit_text("⚔️ Дуэль принята! Выбери свой ход:", reply_markup=duel_move_keyboard(duel_id))
-        try:
-            await callback.bot.send_message(
-                challenger_id, "⚔️ Друг принял вызов! Выбери свой ход:",
-                reply_markup=duel_move_keyboard(duel_id)
+        await callback.answer("Дуэль началась! ⚔️")
+        if game_key == "rps":
+            await callback.message.edit_text("⚔️ Дуэль принята! Выбери свой ход:", reply_markup=duel_move_keyboard(duel_id))
+            try:
+                await callback.bot.send_message(challenger_id, "⚔️ Друг принял вызов! Выбери свой ход:", reply_markup=duel_move_keyboard(duel_id))
+            except Exception:
+                with db() as con:
+                    con.execute("UPDATE duels SET status='cancelled' WHERE duel_id=? AND status='active'", (duel_id,))
+                await callback.message.answer("Не удалось связаться с соперником. Возможно, он ещё не запускал AZERT.")
+            return
+        with db() as con:
+            con.executemany(
+                "INSERT OR IGNORE INTO duel_runs(duel_id, user_id, game_key) VALUES (?, ?, ?)",
+                [(duel_id, challenger_id, game_key), (duel_id, opponent_id, game_key)]
             )
+        await callback.message.edit_text("⚔️ Дуэль принята! Твоя серия начинается. Отвечай правильно, пока не ошибёшься.")
+        await send_duel_question(callback.bot, duel_id, opponent_id, game_key, 0)
+        try:
+            await callback.bot.send_message(challenger_id, "⚔️ Друг принял вызов! Твоя серия начинается.")
+            await send_duel_question(callback.bot, duel_id, challenger_id, game_key, 0)
         except Exception:
             with db() as con:
                 con.execute("UPDATE duels SET status='cancelled' WHERE duel_id=? AND status='active'", (duel_id,))
-            await callback.message.answer("Не удалось связаться с соперником. Возможно, он ещё не запускал AZERT.")
+            await callback.message.answer("Не удалось связаться с соперником. Дуэль отменена.")
+        return
+
+    if action == "answer":
+        duel_id, answer_value = int(parts[2]), parts[3]
+        with db() as con:
+            duel = con.execute(
+                "SELECT challenger_id, opponent_id, status, game_key FROM duels WHERE duel_id=?",
+                (duel_id,)
+            ).fetchone()
+            run = con.execute(
+                "SELECT game_key, streak, question_json, finished FROM duel_runs WHERE duel_id=? AND user_id=?",
+                (duel_id, user_id)
+            ).fetchone()
+        if not duel or user_id not in duel[:2] or duel[2] != "active" or not run or run[3]:
+            await callback.answer("Эта серия уже завершена.", show_alert=True)
+            return
+        game_key, streak, question_json, _ = run
+        question = json.loads(question_json)
+        if question["mode"] != "choice":
+            await callback.answer("Ответь сообщением в чате.", show_alert=True)
+            return
+        expected = str(question["answer"])
+        actual = answer_value
+        if actual == expected:
+            streak += 1
+            await callback.answer("Верно! Серия увеличена 🔥")
+            await callback.message.edit_text(f"✅ Правильно! Твоя серия: {streak}.")
+            await send_duel_question(callback.bot, duel_id, user_id, game_key, streak, "🔥 Верно! Следующий раунд:")
+        else:
+            await callback.answer("Ошибка! Серия завершена.")
+            await callback.message.edit_text(f"❌ Неверно. Правильный ответ: {question['answer']}.")
+            await end_duel_run(callback.bot, duel_id, user_id, game_key, streak, "Ответ был неверным.")
         return
 
     if action == "move":
@@ -1924,37 +2157,33 @@ async def duel_callback(callback: CallbackQuery):
             except Exception:
                 pass
             return
-
         if challenger_move == opponent_move:
             result = "🤝 НИЧЬЯ!"
-            challenger_reward = reward(challenger_id, xp=5, game=True)
-            opponent_reward = reward(opponent_id, xp=5, game=True)
+            challenger_reward = reward(challenger_id, xp=5, game=True, game_name=DUEL_GAME_NAMES["rps"])
+            opponent_reward = reward(opponent_id, xp=5, game=True, game_name=DUEL_GAME_NAMES["rps"])
             challenger_text = "🤝 Ничья! +5 XP за участие." + achievement_text(challenger_reward)
             opponent_text = "🤝 Ничья! +5 XP за участие." + achievement_text(opponent_reward)
         elif (challenger_move, opponent_move) in DUEL_WINS:
             result = f"🏆 ПОБЕДИЛ ИГРОК {challenger_id}!"
-            c_reward = reward(challenger_id, points=30, coins=15, xp=20, game=True, win=True)
-            o_reward = reward(opponent_id, xp=5, game=True)
+            c_reward = reward(challenger_id, points=30, coins=15, xp=20, game=True, win=True, game_name=DUEL_GAME_NAMES["rps"])
+            o_reward = reward(opponent_id, xp=5, game=True, game_name=DUEL_GAME_NAMES["rps"])
             challenger_text = "🏆 Ты победил! +30 баллов · +15 монет · +20 XP" + achievement_text(c_reward)
             opponent_text = "😅 В этот раз победил соперник. +5 XP за участие." + achievement_text(o_reward)
         else:
             result = f"🏆 ПОБЕДИЛ ИГРОК {opponent_id}!"
-            o_reward = reward(opponent_id, points=30, coins=15, xp=20, game=True, win=True)
-            c_reward = reward(challenger_id, xp=5, game=True)
+            o_reward = reward(opponent_id, points=30, coins=15, xp=20, game=True, win=True, game_name=DUEL_GAME_NAMES["rps"])
+            c_reward = reward(challenger_id, xp=5, game=True, game_name=DUEL_GAME_NAMES["rps"])
             opponent_text = "🏆 Ты победил! +30 баллов · +15 монет · +20 XP" + achievement_text(o_reward)
             challenger_text = "😅 В этот раз победил соперник. +5 XP за участие." + achievement_text(c_reward)
-
         final_text = (
-            f"⚔️ ДУЭЛЬ ЗАВЕРШЕНА!\n\n"
-            f"Игрок {challenger_id}: {DUEL_MOVES[challenger_move]}\n"
-            f"Игрок {opponent_id}: {DUEL_MOVES[opponent_move]}\n\n{result}"
+            f"⚔️ ДУЭЛЬ ЗАВЕРШЕНА!\\n\\n"
+            f"Игрок {challenger_id}: {DUEL_MOVES[challenger_move]}\\n"
+            f"Игрок {opponent_id}: {DUEL_MOVES[opponent_move]}\\n\\n{result}"
         )
         await callback.answer("Дуэль завершена!")
-        for player_id, personal_result in (
-            (challenger_id, challenger_text), (opponent_id, opponent_text)
-        ):
+        for player_id, personal_result in ((challenger_id, challenger_text), (opponent_id, opponent_text)):
             try:
-                await callback.bot.send_message(player_id, final_text + "\n\n" + personal_result)
+                await callback.bot.send_message(player_id, final_text + "\\n\\n" + personal_result)
             except Exception:
                 pass
         try:
@@ -1969,6 +2198,26 @@ async def duel_callback(callback: CallbackQuery):
 @dp.message()
 async def handle_text_game_answers(message: Message):
     user_id = message.from_user.id
+    with db() as con:
+        duel_run = con.execute("""
+            SELECT r.duel_id, r.game_key, r.streak, r.question_json
+            FROM duel_runs r JOIN duels d ON d.duel_id=r.duel_id
+            WHERE r.user_id=? AND r.finished=0 AND d.status='active'
+            AND r.game_key IN ('word', 'riddle', 'scramble')
+            ORDER BY r.duel_id DESC LIMIT 1
+        """, (user_id,)).fetchone()
+    if duel_run:
+        duel_id, game_key, streak, question_json = duel_run
+        question = json.loads(question_json)
+        actual = (message.text or "").strip().casefold().replace("ё", "е")
+        expected = str(question["answer"]).casefold().replace("ё", "е")
+        if actual == expected:
+            streak += 1
+            await message.answer(f"✅ Правильно! Твоя дуэльная серия: {streak}.")
+            await send_duel_question(message.bot, duel_id, user_id, game_key, streak, "🔥 Верно! Следующий раунд:")
+        else:
+            await end_duel_run(message.bot, duel_id, user_id, game_key, streak, f"Неверный ответ. Правильно: {question['answer']}.")
+        return
     item = active.get(user_id)
     if not item or item[0] not in ("word", "riddle", "scramble"):
         return
