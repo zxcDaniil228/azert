@@ -658,7 +658,8 @@ def claim_bonus(user_id):
 def keyboard():
     return ReplyKeyboardMarkup(keyboard=[
         [KeyboardButton(text="🎮 Игры")],
-        [KeyboardButton(text="👤 Мой профиль"), KeyboardButton(text="🏆 Рейтинг")],
+        [KeyboardButton(text="👤 Мой профиль"), KeyboardButton(text="📊 Статистика")],
+        [KeyboardButton(text="🏆 Рейтинг")],
         [KeyboardButton(text="🛒 Магазин"), KeyboardButton(text="🎒 Инвентарь")],
         [KeyboardButton(text="🎁 Ежедневный бонус"), KeyboardButton(text="🎁 Серия наград")],
         [KeyboardButton(text="📜 Ежедневные задания")],
@@ -697,6 +698,72 @@ async def start(message: Message):
 @dp.message(Command("help"))
 async def help_cmd(message: Message):
     await message.answer("Команды:\n/start — главное меню\n/me — профиль\n/top — рейтинг\n/id — узнать свой Telegram ID\n/friends — друзья\n/friend_add ID — отправить заявку в друзья")
+
+
+@dp.message(Command("stats"))
+@dp.message(F.text == "📊 Статистика")
+async def player_statistics(message: Message):
+    user_id = message.from_user.id
+    ensure_user(user_id, message.from_user.username or message.from_user.full_name)
+    points, coins, xp, games, wins, bonus_streak, bonus_total = get_user(user_id)
+    level = level_from_xp(xp)
+    losses = max(0, games - wins)
+    win_rate = (wins * 100 // games) if games else 0
+    with db() as con:
+        longest_streak_row = con.execute(
+            "SELECT COALESCE(longest_streak, 0) FROM users WHERE user_id=?",
+            (user_id,)
+        ).fetchone()
+        achievements = con.execute(
+            "SELECT COUNT(*) FROM achievements WHERE user_id=?", (user_id,)
+        ).fetchone()[0]
+        friends = con.execute(
+            "SELECT COUNT(*) FROM friends WHERE user_low=? OR user_high=?",
+            (user_id, user_id)
+        ).fetchone()[0]
+        duel_stats = con.execute("""
+            SELECT COUNT(*),
+                COALESCE(SUM(CASE WHEN
+                    (challenger_id=? AND (
+                        (challenger_move='rock' AND opponent_move='scissors') OR
+                        (challenger_move='scissors' AND opponent_move='paper') OR
+                        (challenger_move='paper' AND opponent_move='rock')
+                    )) OR
+                    (opponent_id=? AND (
+                        (opponent_move='rock' AND challenger_move='scissors') OR
+                        (opponent_move='scissors' AND challenger_move='paper') OR
+                        (opponent_move='paper' AND challenger_move='rock')
+                    ))
+                THEN 1 ELSE 0 END), 0),
+                COALESCE(SUM(CASE WHEN challenger_move=opponent_move THEN 1 ELSE 0 END), 0)
+            FROM duels
+            WHERE status='finished' AND (challenger_id=? OR opponent_id=?)
+        """, (user_id, user_id, user_id, user_id)).fetchone()
+    longest_streak = longest_streak_row[0] if longest_streak_row else 0
+    duel_games, duel_wins, duel_draws = duel_stats
+    duel_losses = max(0, duel_games - duel_wins - duel_draws)
+    duel_rate = (duel_wins * 100 // duel_games) if duel_games else 0
+    next_level = 100 - xp % 100
+    total_achievements = len(ACHIEVEMENTS)
+    text = (
+        "📊 РАСШИРЕННАЯ СТАТИСТИКА AZERT\n\n"
+        "👤 ТВОИ ПОКАЗАТЕЛИ\n"
+        f"⭐ Баллы: {points}\n🪙 Монеты: {coins}\n✨ Опыт: {xp} XP\n"
+        f"🚀 Уровень: {level} · до следующего: {next_level} XP\n\n"
+        "🎮 ИГРОВАЯ АКТИВНОСТЬ\n"
+        f"Сыграно игр: {games}\n🏆 Побед: {wins}\n❌ Поражений: {losses}\n"
+        f"📈 Процент побед: {win_rate}%\n🔥 Лучшая серия ответов: {longest_streak}\n\n"
+        "⚔️ ДУЭЛИ\n"
+        f"Всего дуэлей: {duel_games}\n🥇 Побед: {duel_wins}\n"
+        f"🤝 Ничьих: {duel_draws}\n😅 Поражений: {duel_losses}\n"
+        f"🎯 Побед в дуэлях: {duel_rate}%\n\n"
+        "🎁 АКТИВНОСТЬ И КОЛЛЕКЦИЯ\n"
+        f"Ежедневных бонусов получено: {bonus_total}\n"
+        f"Текущая серия бонусов: {bonus_streak} дн.\n"
+        f"🏅 Достижения: {achievements}/{total_achievements}\n"
+        f"👥 Друзей: {friends}"
+    )
+    await message.answer(text)
 
 
 @dp.message(Command("me"))
