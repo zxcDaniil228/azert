@@ -120,7 +120,7 @@ def init_db():
         additions = {
             "coins": "INTEGER DEFAULT 0", "xp": "INTEGER DEFAULT 0", "games": "INTEGER DEFAULT 0",
             "wins": "INTEGER DEFAULT 0", "bonus_streak": "INTEGER DEFAULT 0",
-            "bonus_total": "INTEGER DEFAULT 0"
+            "bonus_total": "INTEGER DEFAULT 0", "selected_title": "TEXT"
         }
         for column, definition in additions.items():
             if column not in columns:
@@ -217,24 +217,55 @@ def achievement_count(user_id):
         return con.execute("SELECT COUNT(*) FROM achievements WHERE user_id=?", (user_id,)).fetchone()[0]
 
 
-def player_title(user_id):
-    """Определяет титул игрока по уровню, играм, победам и достижениям."""
+PLAYER_TITLES = {
+    "novice": "🌱 Новичок",
+    "player": "🎮 Игрок",
+    "experienced": "⚡ Опытный игрок",
+    "champion": "🏆 Чемпион",
+    "legend": "👑 Легенда AZERT",
+}
+
+
+def available_player_titles(user_id):
+    """Возвращает только титулы, условия открытия которых выполнены."""
     user = get_user(user_id)
     if not user:
-        return "🌱 Новичок"
+        return ["novice"]
     points, coins, xp, games, wins, streak, bonus_total = user
     achievements = achievement_count(user_id)
     level = level_from_xp(xp)
-
-    if achievements >= 40 or games >= 500 or level >= 20:
-        return "👑 Легенда AZERT"
-    if achievements >= 25 or wins >= 25 or level >= 10:
-        return "🏆 Чемпион"
-    if achievements >= 10 or wins >= 10 or level >= 5:
-        return "⚡ Опытный игрок"
+    available = ["novice"]
     if achievements >= 5 or games >= 10:
-        return "🎮 Игрок"
-    return "🌱 Новичок"
+        available.append("player")
+    if achievements >= 10 or wins >= 10 or level >= 5:
+        available.append("experienced")
+    if achievements >= 25 or wins >= 25 or level >= 10:
+        available.append("champion")
+    if achievements >= 40 or games >= 500 or level >= 20:
+        available.append("legend")
+    return available
+
+
+def player_title(user_id):
+    """Показывает выбранный открытый титул или лучший доступный по умолчанию."""
+    available = available_player_titles(user_id)
+    with db() as con:
+        row = con.execute("SELECT selected_title FROM users WHERE user_id=?", (user_id,)).fetchone()
+    if row and row[0] in available:
+        return PLAYER_TITLES[row[0]]
+    return PLAYER_TITLES[available[-1]]
+
+
+def title_keyboard(user_id):
+    available = available_player_titles(user_id)
+    with db() as con:
+        row = con.execute("SELECT selected_title FROM users WHERE user_id=?", (user_id,)).fetchone()
+    selected = row[0] if row and row[0] in available else available[-1]
+    buttons = []
+    for key in available:
+        prefix = "✅ " if key == selected else ""
+        buttons.append([InlineKeyboardButton(text=prefix + PLAYER_TITLES[key], callback_data=f"title:{key}")])
+    return InlineKeyboardMarkup(inline_keyboard=buttons)
 
 
 def inventory_count(user_id, item):
@@ -580,8 +611,27 @@ async def profile(message: Message):
         f"⭐ Баллы: {points}\n🪙 Монеты: {coins}\n✨ Опыт: {xp} XP\n"
         f"🚀 Уровень: {level}\n📈 До следующего уровня: {next_level} XP\n"
         f"🎮 Сыграно игр: {games}\n🏆 Побед: {wins}\n"
-        f"🎁 Серия бонусов: {streak} дн.\n🏅 Достижения: {count}/{total} ({count * 100 // total}%)"
+        f"🎁 Серия бонусов: {streak} дн.\n🏅 Достижения: {count}/{total} ({count * 100 // total}%)",
+        reply_markup=title_keyboard(user_id)
     )
+
+
+@dp.callback_query(F.data.startswith("title:"))
+async def select_player_title(callback: CallbackQuery):
+    user_id = callback.from_user.id
+    ensure_user(user_id, callback.from_user.username)
+    title_key = callback.data.split(":", 1)[1]
+    available = available_player_titles(user_id)
+    if title_key not in PLAYER_TITLES or title_key not in available:
+        await callback.answer("Этот титул ещё не открыт. Продолжай играть! 🔒", show_alert=True)
+        return
+    with db() as con:
+        con.execute("UPDATE users SET selected_title=? WHERE user_id=?", (title_key, user_id))
+    if callback.message and callback.message.text:
+        import re
+        updated_text = re.sub(r"👑 Титул: .*", f"👑 Титул: {PLAYER_TITLES[title_key]}", callback.message.text, count=1)
+        await callback.message.edit_text(updated_text, reply_markup=title_keyboard(user_id))
+    await callback.answer(f"Твой титул: {PLAYER_TITLES[title_key]}")
 
 
 @dp.message(Command("top"))
