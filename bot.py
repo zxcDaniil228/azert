@@ -137,6 +137,17 @@ def init_db():
             quantity INTEGER NOT NULL DEFAULT 0,
             PRIMARY KEY (user_id, item)
         )""")
+        con.execute("""CREATE TABLE IF NOT EXISTS daily_tasks (
+            user_id INTEGER NOT NULL,
+            task_date TEXT NOT NULL,
+            games INTEGER NOT NULL DEFAULT 0,
+            wins INTEGER NOT NULL DEFAULT 0,
+            points INTEGER NOT NULL DEFAULT 0,
+            bonus INTEGER NOT NULL DEFAULT 0,
+            claimed TEXT NOT NULL DEFAULT '',
+            all_claimed INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY (user_id, task_date)
+        )""")
 
 
 def ensure_user(user_id, username):
@@ -261,8 +272,81 @@ def reward(user_id, points=0, coins=0, xp=0, game=False, win=False):
         con.execute("""UPDATE users SET points=points+?, coins=coins+?, xp=xp+?,
             games=games+?, wins=wins+? WHERE user_id=?""",
             (points, coins, xp, int(game), int(win), user_id))
+    add_daily_progress(user_id, games=int(game), wins=int(win), points=points)
     return check_achievements(user_id)
 
+
+
+DAILY_TASKS = [
+    ("🎮 Сыграть в 2 игры", "games", 2, 20, 10),
+    ("🏆 Одержать 1 победу", "wins", 1, 30, 15),
+    ("⭐ Заработать 30 баллов", "points", 30, 40, 20),
+    ("🎁 Забрать ежедневный бонус", "bonus", 1, 20, 10),
+    ("🕹️ Сыграть в 5 игр", "games", 5, 50, 25),
+]
+DAILY_ALL_REWARD = (100, 50)
+
+
+def ensure_daily_row(user_id):
+    today = date.today().isoformat()
+    with db() as con:
+        con.execute(
+            "INSERT OR IGNORE INTO daily_tasks(user_id, task_date) VALUES (?, ?)",
+            (user_id, today)
+        )
+        row = con.execute(
+            "SELECT games, wins, points, bonus, claimed, all_claimed "
+            "FROM daily_tasks WHERE user_id=? AND task_date=?",
+            (user_id, today)
+        ).fetchone()
+    return row
+
+
+def add_daily_progress(user_id, games=0, wins=0, points=0, bonus=0):
+    today = date.today().isoformat()
+    with db() as con:
+        con.execute(
+            "INSERT OR IGNORE INTO daily_tasks(user_id, task_date) VALUES (?, ?)",
+            (user_id, today)
+        )
+        con.execute(
+            "UPDATE daily_tasks SET games=games+?, wins=wins+?, "
+            "points=points+?, bonus=bonus+? WHERE user_id=? AND task_date=?",
+            (games, wins, points, bonus, user_id, today)
+        )
+
+
+def daily_tasks_text(user_id):
+    row = ensure_daily_row(user_id)
+    games, wins, points, bonus, claimed_raw, all_claimed = row
+    values = {"games": games, "wins": wins, "points": points, "bonus": bonus}
+    claimed = {int(x) for x in claimed_raw.split(",") if x}
+    lines = ["📜 ЕЖЕДНЕВНЫЕ ЗАДАНИЯ AZERT", "Прогресс обновляется автоматически. Сброс — каждый день.", ""]
+    for i, (name, metric, target, reward_points, reward_coins) in enumerate(DAILY_TASKS):
+        progress = min(values[metric], target)
+        status = "✅ Получено" if i in claimed else ("🎁 Можно забрать" if progress >= target else "🔒 В процессе")
+        lines.append(f"{i + 1}. {name}\n   {progress}/{target} · +{reward_points} баллов · +{reward_coins} монет\n   {status}")
+    lines.extend(["", f"🏅 Общая награда за все 5: +{DAILY_ALL_REWARD[0]} баллов и +{DAILY_ALL_REWARD[1]} монет"])
+    if all_claimed:
+        lines.append("✅ Общая награда уже получена.")
+    elif len(claimed) == len(DAILY_TASKS):
+        lines.append("🎉 Все задания выполнены! Забери общую награду кнопкой ниже.")
+    return "\n\n".join(lines)
+
+
+def daily_tasks_keyboard(user_id):
+    row = ensure_daily_row(user_id)
+    games, wins, points, bonus, claimed_raw, all_claimed = row
+    values = {"games": games, "wins": wins, "points": points, "bonus": bonus}
+    claimed = {int(x) for x in claimed_raw.split(",") if x}
+    buttons = []
+    for i, (_, metric, target, _, _) in enumerate(DAILY_TASKS):
+        if i not in claimed and values[metric] >= target:
+            buttons.append([InlineKeyboardButton(text=f"🎁 Забрать награду за задание {i + 1}", callback_data=f"daily:{i}")])
+    if len(claimed) == len(DAILY_TASKS) and not all_claimed:
+        buttons.append([InlineKeyboardButton(text="🏅 Забрать общую награду", callback_data="daily:all")])
+    buttons.append([InlineKeyboardButton(text="🔄 Обновить задания", callback_data="daily:refresh")])
+    return InlineKeyboardMarkup(inline_keyboard=buttons)
 
 def leaderboard():
     with db() as con:
@@ -283,7 +367,8 @@ def claim_bonus(user_id):
             con.execute("UPDATE users SET bonus_streak=1 WHERE user_id=?", (user_id,))
         con.execute("""UPDATE users SET points=points+20, coins=coins+10, xp=xp+15,
             last_bonus=?, bonus_total=bonus_total+1 WHERE user_id=?""", (today_s, user_id))
-        return True
+    add_daily_progress(user_id, points=20, bonus=1)
+    return True
 
 
 def keyboard():
@@ -292,6 +377,7 @@ def keyboard():
         [KeyboardButton(text="👤 Мой профиль"), KeyboardButton(text="🏆 Рейтинг")],
         [KeyboardButton(text="🛒 Магазин"), KeyboardButton(text="🎒 Инвентарь")],
         [KeyboardButton(text="🎁 Ежедневный бонус")],
+        [KeyboardButton(text="📜 Ежедневные задания")],
         [KeyboardButton(text="🏅 Достижения")]
     ], resize_keyboard=True)
 
@@ -417,6 +503,88 @@ async def bonus(message: Message):
         await message.answer("🎁 Ежедневный бонус получен!\n\n+20 баллов\n+10 монет\n+15 XP" + achievement_text(unlocked))
     else:
         await message.answer("Ты уже забрал сегодняшний бонус. Возвращайся завтра!")
+
+
+@dp.message(F.text == "📜 Ежедневные задания")
+async def daily_tasks(message: Message):
+    user_id = message.from_user.id
+    ensure_user(user_id, message.from_user.username or message.from_user.full_name)
+    await message.answer(daily_tasks_text(user_id), reply_markup=daily_tasks_keyboard(user_id))
+
+
+@dp.callback_query(F.data.startswith("daily:"))
+async def daily_task_callback(callback: CallbackQuery):
+    user_id = callback.from_user.id
+    ensure_user(user_id, callback.from_user.username)
+    action = callback.data.split(":", 1)[1]
+    if action == "refresh":
+        await callback.message.edit_text(
+            daily_tasks_text(user_id), reply_markup=daily_tasks_keyboard(user_id)
+        )
+        await callback.answer("Прогресс обновлён")
+        return
+
+    today = date.today().isoformat()
+    with db() as con:
+        con.execute(
+            "INSERT OR IGNORE INTO daily_tasks(user_id, task_date) VALUES (?, ?)",
+            (user_id, today)
+        )
+        row = con.execute(
+            "SELECT games, wins, points, bonus, claimed, all_claimed "
+            "FROM daily_tasks WHERE user_id=? AND task_date=?",
+            (user_id, today)
+        ).fetchone()
+        games, wins, points, bonus, claimed_raw, all_claimed = row
+        claimed = {int(x) for x in claimed_raw.split(",") if x}
+        values = {"games": games, "wins": wins, "points": points, "bonus": bonus}
+
+        if action == "all":
+            if len(claimed) != len(DAILY_TASKS) or all_claimed:
+                await callback.answer("Сначала забери все пять наград.", show_alert=True)
+                return
+            reward_points, reward_coins = DAILY_ALL_REWARD
+            con.execute(
+                "UPDATE users SET points=points+?, coins=coins+? WHERE user_id=?",
+                (reward_points, reward_coins, user_id)
+            )
+            con.execute(
+                "UPDATE daily_tasks SET all_claimed=1 WHERE user_id=? AND task_date=?",
+                (user_id, today)
+            )
+        else:
+            try:
+                task_index = int(action)
+            except ValueError:
+                await callback.answer("Неизвестное задание.", show_alert=True)
+                return
+            if not 0 <= task_index < len(DAILY_TASKS):
+                await callback.answer("Неизвестное задание.", show_alert=True)
+                return
+            _, metric, target, reward_points, reward_coins = DAILY_TASKS[task_index]
+            if task_index in claimed:
+                await callback.answer("Эта награда уже получена.", show_alert=True)
+                return
+            if values[metric] < target:
+                await callback.answer("Задание ещё не выполнено.", show_alert=True)
+                return
+            claimed.add(task_index)
+            claimed_text = ",".join(str(x) for x in sorted(claimed))
+            con.execute(
+                "UPDATE daily_tasks SET claimed=? WHERE user_id=? AND task_date=?",
+                (claimed_text, user_id, today)
+            )
+            con.execute(
+                "UPDATE users SET points=points+?, coins=coins+? WHERE user_id=?",
+                (reward_points, reward_coins, user_id)
+            )
+
+    await callback.message.edit_text(
+        daily_tasks_text(user_id), reply_markup=daily_tasks_keyboard(user_id)
+    )
+    await callback.answer("Награда получена! 🎉")
+
+
 
 
 @dp.message(F.text == "🎮 Викторина")
