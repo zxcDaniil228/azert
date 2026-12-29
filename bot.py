@@ -765,9 +765,13 @@ async def player_statistics(message: Message):
             GROUP BY date(created_at) ORDER BY date(created_at)
         """, (user_id, (today - timedelta(days=6)).isoformat())).fetchall()
         game_rows = con.execute("""
-            SELECT game_name, COUNT(*), SUM(won), SUM(points), SUM(xp)
-            FROM activity_log WHERE user_id=? AND kind='game' AND game_name IS NOT NULL
-            GROUP BY game_name ORDER BY COUNT(*) DESC
+            SELECT game_name,
+                   SUM(CASE WHEN kind='game' THEN 1 ELSE 0 END),
+                   SUM(won), SUM(points), SUM(xp)
+            FROM activity_log
+            WHERE user_id=? AND game_name IS NOT NULL
+            GROUP BY game_name
+            ORDER BY SUM(CASE WHEN kind='game' THEN 1 ELSE 0 END) DESC
         """, (user_id,)).fetchall()
         records = con.execute("""
             SELECT COALESCE(MAX(points),0), COALESCE(MAX(xp),0), COALESCE(MAX(coins),0)
@@ -1207,7 +1211,7 @@ async def answer_quiz(callback: CallbackQuery):
         )
     else:
         active.pop(user_id, None)
-        unlocked = reward(user_id, xp=3, game=(streak == 0), win=(streak > 0))
+        unlocked = reward(user_id, xp=3, game=(streak == 0), win=(streak > 0), game_name="Викторина")
         await callback.message.edit_text(
             f"❌ Неверно. Правильный ответ: {options[correct]}.\n\n"
             + f"🏁 Серия завершена: {streak}.\n"
@@ -1261,7 +1265,7 @@ async def guess_answer(callback: CallbackQuery):
         await callback.message.edit_text("😅 Не угадал! Осталась ещё одна попытка.\nПопробуй снова!", reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
     else:
         active.pop(user_id, None)
-        unlocked = reward(user_id, xp=5, game=(streak == 0), win=(streak > 0))
+        unlocked = reward(user_id, xp=5, game=(streak == 0), win=(streak > 0), game_name="Угадай число")
         await callback.message.edit_text(
             f"😅 Не угадал! Я загадал число {number}.\n\n🏁 Серия завершена: {streak}.\n+5 XP за участие."
             + achievement_text(unlocked)
@@ -1409,7 +1413,7 @@ async def math_answer(callback: CallbackQuery):
         )
     else:
         active.pop(user_id, None)
-        unlocked = reward(user_id, xp=3, game=(streak == 0), win=(streak > 0))
+        unlocked = reward(user_id, xp=3, game=(streak == 0), win=(streak > 0), game_name="Математический спринт")
         await callback.message.edit_text(
             f"❌ Неверно. Правильный ответ: {correct_answer}.\n\n"
             + f"🏁 Серия завершена: {streak}.\n+3 XP за участие."
@@ -1549,7 +1553,7 @@ async def higher_lower_answer(callback: CallbackQuery):
         )
     else:
         active.pop(user_id, None)
-        unlocked = reward(user_id, xp=3, game=(streak == 0), win=(streak > 0))
+        unlocked = reward(user_id, xp=3, game=(streak == 0), win=(streak > 0), game_name="Больше или меньше")
         await callback.message.edit_text(
             f"😅 Ошибка! Следующее число: {next_value}.\n\n"
             + f"🏁 Серия завершена: {streak}.\n+3 XP за участие."
@@ -1986,7 +1990,8 @@ async def handle_text_game_answers(message: Message):
         )
     else:
         active.pop(user_id, None)
-        unlocked = reward(user_id, xp=3, game=(streak == 0), win=(streak > 0))
+        game_names = {"word": "Угадай слово", "riddle": "Загадки", "scramble": "Перемешанные буквы"}
+        unlocked = reward(user_id, xp=3, game=(streak == 0), win=(streak > 0), game_name=game_names.get(game, game))
         await message.answer(
             f"❌ Не угадал. Правильный ответ: {expected}.\n\n"
             + f"🏁 Серия завершена: {streak}.\n+3 XP за участие."
