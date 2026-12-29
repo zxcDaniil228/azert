@@ -120,7 +120,7 @@ def init_db():
         additions = {
             "coins": "INTEGER DEFAULT 0", "xp": "INTEGER DEFAULT 0", "games": "INTEGER DEFAULT 0",
             "wins": "INTEGER DEFAULT 0", "bonus_streak": "INTEGER DEFAULT 0",
-            "bonus_total": "INTEGER DEFAULT 0", "selected_title": "TEXT"
+            "bonus_total": "INTEGER DEFAULT 0", "selected_title": "TEXT", "selected_frame": "TEXT"
         }
         for column, definition in additions.items():
             if column not in columns:
@@ -225,6 +225,22 @@ PLAYER_TITLES = {
     "legend": "👑 Легенда AZERT",
 }
 
+PROFILE_FRAMES = {
+    "none": "▫️ Без рамки",
+    "bronze": "🟤 Бронзовая",
+    "silver": "⚪ Серебряная",
+    "gold": "🟡 Золотая",
+    "diamond": "💎 Алмазная",
+}
+
+FRAME_REQUIREMENTS = {
+    "none": 0,
+    "bronze": 5,
+    "silver": 10,
+    "gold": 25,
+    "diamond": 40,
+}
+
 
 def available_player_titles(user_id):
     """Возвращает только титулы, условия открытия которых выполнены."""
@@ -256,6 +272,20 @@ def player_title(user_id):
     return PLAYER_TITLES[available[-1]]
 
 
+def available_profile_frames(user_id):
+    count = achievement_count(user_id)
+    return [key for key, required in FRAME_REQUIREMENTS.items() if count >= required]
+
+
+def selected_profile_frame(user_id):
+    available = available_profile_frames(user_id)
+    with db() as con:
+        row = con.execute("SELECT selected_frame FROM users WHERE user_id=?", (user_id,)).fetchone()
+    if row and row[0] in available:
+        return row[0]
+    return available[-1]
+
+
 def title_keyboard(user_id):
     available = available_player_titles(user_id)
     with db() as con:
@@ -265,6 +295,16 @@ def title_keyboard(user_id):
     for key in available:
         prefix = "✅ " if key == selected else ""
         buttons.append([InlineKeyboardButton(text=prefix + PLAYER_TITLES[key], callback_data=f"title:{key}")])
+
+    available_frames = available_profile_frames(user_id)
+    selected_frame = selected_profile_frame(user_id)
+    buttons.append([InlineKeyboardButton(text="🖼️ ВЫБОР РАМКИ", callback_data="frame:info")])
+    for key in available_frames:
+        prefix = "✅ " if key == selected_frame else ""
+        buttons.append([InlineKeyboardButton(
+            text=prefix + PROFILE_FRAMES[key],
+            callback_data=f"frame:{key}"
+        )])
     return InlineKeyboardMarkup(inline_keyboard=buttons)
 
 
@@ -608,6 +648,7 @@ async def profile(message: Message):
     await message.answer(
         "👤 ТВОЙ ПРОФИЛЬ AZERT\n\n"
         f"👑 Титул: {player_title(user_id)}\n"
+        f"🖼️ Рамка: {PROFILE_FRAMES[selected_profile_frame(user_id)]}\n"
         f"⭐ Баллы: {points}\n🪙 Монеты: {coins}\n✨ Опыт: {xp} XP\n"
         f"🚀 Уровень: {level}\n📈 До следующего уровня: {next_level} XP\n"
         f"🎮 Сыграно игр: {games}\n🏆 Побед: {wins}\n"
@@ -632,6 +673,32 @@ async def select_player_title(callback: CallbackQuery):
         updated_text = re.sub(r"👑 Титул: .*", f"👑 Титул: {PLAYER_TITLES[title_key]}", callback.message.text, count=1)
         await callback.message.edit_text(updated_text, reply_markup=title_keyboard(user_id))
     await callback.answer(f"Твой титул: {PLAYER_TITLES[title_key]}")
+
+
+@dp.callback_query(F.data.startswith("frame:"))
+async def select_profile_frame(callback: CallbackQuery):
+    user_id = callback.from_user.id
+    ensure_user(user_id, callback.from_user.username)
+    frame_key = callback.data.split(":", 1)[1]
+    if frame_key == "info":
+        await callback.answer("Рамки открываются за достижения: 5, 10, 25 и 40. 🔒", show_alert=True)
+        return
+    available = available_profile_frames(user_id)
+    if frame_key not in PROFILE_FRAMES or frame_key not in available:
+        await callback.answer("Эта рамка ещё не открыта. Получай достижения! 🔒", show_alert=True)
+        return
+    with db() as con:
+        con.execute("UPDATE users SET selected_frame=? WHERE user_id=?", (frame_key, user_id))
+    if callback.message and callback.message.text:
+        import re
+        updated_text = re.sub(
+            r"🖼️ Рамка: .*",
+            f"🖼️ Рамка: {PROFILE_FRAMES[frame_key]}",
+            callback.message.text,
+            count=1
+        )
+        await callback.message.edit_text(updated_text, reply_markup=title_keyboard(user_id))
+    await callback.answer(f"Выбрана рамка: {PROFILE_FRAMES[frame_key]}")
 
 
 @dp.message(Command("top"))
