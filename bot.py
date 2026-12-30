@@ -1129,7 +1129,7 @@ def build_quiz_bank():
             answer = left + right
             options = [answer, answer + 7, answer - 5]
             bank["hard"].append(
-                (f"Вычисли: {left} + {right} − 0?", [str(x) for x in options], 0)
+                (f"Чему равно {left} + {right}?", [str(x) for x in options], 0)
             )
             if left > right:
                 difference = left - right
