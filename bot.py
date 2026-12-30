@@ -2365,6 +2365,17 @@ async def duel_callback(callback: CallbackQuery):
 
 @dp.message()
 async def handle_text_game_answers(message: Message):
+    # Запуск аркадных игр обрабатываем здесь, потому что общий
+    # текстовый обработчик зарегистрирован раньше отдельных игровых хендлеров.
+    arcade_starts = {
+        "🐍 Змейка": arcade_snake_start,
+        "🧱 Тетрис": arcade_tetris_start,
+        "💎 Три в ряд": arcade_match3_start,
+        "🔢 2048": arcade_2048_start,
+    }
+    if message.text in arcade_starts:
+        await arcade_starts[message.text](message)
+        return
     user_id = message.from_user.id
     if not message.text:
         return
