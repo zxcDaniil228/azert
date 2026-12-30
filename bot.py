@@ -1340,7 +1340,7 @@ async def quiz(message: Message):
     user_id = message.from_user.id
     ensure_user(user_id, message.from_user.username or message.from_user.full_name)
     question, options, correct = quiz_question_for_streak(0, user_id)
-    active[user_id] = ("quiz", options, correct, 0)
+    active[user_id] = ("quiz", question, options, correct, 0)
     await message.answer("🎮 ВИКТОРИНА AZERT\n\n" + question, reply_markup=quiz_markup(options))
 
 
@@ -1354,7 +1354,7 @@ async def quiz_hint(callback: CallbackQuery):
     if not consume_item(user_id, "hint"):
         await callback.answer("У тебя нет подсказок. Их можно купить в магазине.", show_alert=True)
         return
-    _, options, correct, _ = item
+    _, _, options, correct, _ = item
     wrong_options = [option for i, option in enumerate(options) if i != correct]
     hint = random.choice(wrong_options)
     await callback.answer(f"Подсказка: вариант «{hint}» точно неверный.", show_alert=True)
@@ -1367,11 +1367,8 @@ async def answer_quiz(callback: CallbackQuery):
     if not item or item[0] != "quiz":
         await callback.answer("Начни новую викторину.", show_alert=True)
         return
-    _, options, correct, streak = item
-    fact = quiz_fact(
-        next((q[0] for level in QUIZ_BANK.values() for q in level if q[1] == options), ""),
-        options[correct]
-    )
+    _, current_question, options, correct, streak = item
+    fact = quiz_fact(current_question, options[correct])
     chosen = int(callback.data.split(":")[1])
     if chosen == correct:
         streak += 1
@@ -1379,7 +1376,7 @@ async def answer_quiz(callback: CallbackQuery):
         points, coins, xp, doubled = apply_double_reward(user_id, 10, 5, 10)
         unlocked = reward(user_id, points=points, coins=coins, xp=xp, game=(streak == 1))
         question, next_options, next_correct = quiz_question_for_streak(streak, user_id)
-        active[user_id] = ("quiz", next_options, next_correct, streak)
+        active[user_id] = ("quiz", question, next_options, next_correct, streak)
         boost_note = "\n⚡ Удвоитель сработал!" if doubled else ""
         await callback.message.edit_text(
             "✅ Правильно! " + streak_progress_text(streak)
