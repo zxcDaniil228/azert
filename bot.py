@@ -2640,6 +2640,9 @@ async def arcade_callback(callback: CallbackQuery):
     user_id = callback.from_user.id
     parts = callback.data.split(":")
     game, action = parts[1], parts[2]
+    if game == "view":
+        await callback.answer()
+        return
     item = active.get(user_id)
     expected_type = {"snake": "arcade_snake", "tetris": "arcade_tetris", "match3": "arcade_match3", "2048": "arcade_2048"}[game]
     if not item or item[0] != expected_type:
