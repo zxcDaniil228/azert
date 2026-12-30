@@ -719,15 +719,15 @@ def games_keyboard():
         [KeyboardButton(text="🧮 Математический спринт")], [KeyboardButton(text="🧠 Найди пару")],
         [KeyboardButton(text="❓ Загадки")], [KeyboardButton(text="🍀 Удача дня")],
         [KeyboardButton(text="🔠 Перемешанные буквы")], [KeyboardButton(text="📈 Больше или меньше")],
-        [KeyboardButton(text="🐍 Змейка"), KeyboardButton(text="🧱 Тетрис")],
-        [KeyboardButton(text="💎 Три в ряд"), KeyboardButton(text="🔢 2048")],
+        [KeyboardButton(text="🐍 Змейка"), KeyboardButton(text="🔢 2048")],
+        [KeyboardButton(text="💎 Три в ряд")],
         [KeyboardButton(text="⬅️ Главное меню")]
     ], resize_keyboard=True)
 
 
 @dp.message(F.text == "🎮 Игры")
 async def open_games(message: Message):
-    await message.answer("🎮 AZERT — ВЫБИРАЙ ИГРУ!\n\nТеперь доступно 14 игр. Выбирай и получай награды!", reply_markup=games_keyboard())
+    await message.answer("🎮 AZERT — ВЫБИРАЙ ИГРУ!\n\nТеперь доступно 13 игр. Выбирай и получай награды!", reply_markup=games_keyboard())
 
 
 @dp.message(F.text == "⬅️ Главное меню")
@@ -2369,7 +2369,6 @@ async def handle_text_game_answers(message: Message):
     # текстовый обработчик зарегистрирован раньше отдельных игровых хендлеров.
     arcade_starts = {
         "🐍 Змейка": arcade_snake_start,
-        "🧱 Тетрис": arcade_tetris_start,
         "💎 Три в ряд": arcade_match3_start,
         "🔢 2048": arcade_2048_start,
     }
@@ -2553,6 +2552,32 @@ def arcade_match3_new_board():
     return board
 
 
+def arcade_match3_has_valid_move(board):
+    for r in range(5):
+        for c in range(5):
+            for dr, dc in ((0, 1), (1, 0)):
+                nr, nc = r + dr, c + dc
+                if nr >= 5 or nc >= 5:
+                    continue
+                board[r][c], board[nr][nc] = board[nr][nc], board[r][c]
+                possible = bool(arcade_match3_find_matches(board))
+                board[r][c], board[nr][nc] = board[nr][nc], board[r][c]
+                if possible:
+                    return True
+    return False
+
+
+def arcade_match3_ensure_move(board):
+    # После каждого хода гарантируем хотя бы один обмен, дающий комбинацию.
+    for _ in range(500):
+        if arcade_match3_has_valid_move(board):
+            return board
+        flat = [value for row in board for value in row]
+        random.shuffle(flat)
+        board[:] = [flat[i:i + 5] for i in range(0, 25, 5)]
+    return arcade_match3_ensure_move(arcade_match3_new_board())
+
+
 def arcade_match3_clear(board):
     total = 0
     while True:
@@ -2571,6 +2596,7 @@ def arcade_match3_clear(board):
             for c in range(5):
                 if board[r][c] is None:
                     board[r][c] = random.choice(ARCADE_EMOJIS)
+    arcade_match3_ensure_move(board)
     return total
 
 
@@ -2632,7 +2658,7 @@ def arcade_tetris_keyboard():
 async def arcade_match3_start(message: Message):
     user_id = message.from_user.id
     ensure_user(user_id, message.from_user.username or message.from_user.full_name)
-    board = arcade_match3_new_board()
+    board = arcade_match3_ensure_move(arcade_match3_new_board())
     active[user_id] = ("arcade_match3", board, None, 0, 0)
     await message.answer("💎 ТРИ В РЯД AZERT\n\n1️⃣ Нажми на фишку. 2️⃣ Нажми на соседнюю сверху, снизу, слева или справа. Обмен пройдёт, только если получится линия из 3 и более одинаковых фишек. За каждую убранную фишку — 10 очков.\n\n" + arcade_match3_board_text(board), reply_markup=arcade_match3_keyboard(board, None))
 
