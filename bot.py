@@ -2523,31 +2523,55 @@ def arcade_move_2048(board, direction):
     return changed, gained
 
 
-def arcade_match3_clear(board):
+def arcade_match3_find_matches(board):
     marked = set()
     for r in range(5):
         for c in range(5):
             if c <= 2 and board[r][c] == board[r][c+1] == board[r][c+2]:
                 k = c
                 while k < 5 and board[r][k] == board[r][c]:
-                    marked.add((r, k)); k += 1
+                    marked.add((r, k))
+                    k += 1
             if r <= 2 and board[r][c] == board[r+1][c] == board[r+2][c]:
                 k = r
                 while k < 5 and board[k][c] == board[r][c]:
-                    marked.add((k, c)); k += 1
-    for r, c in marked:
-        board[r][c] = None
-    for c in range(5):
-        vals = [board[r][c] for r in range(5) if board[r][c] is not None]
-        vals = [None] * (5 - len(vals)) + vals
-        for r in range(5):
-            if board[r][c] is None:
-                board[r][c] = vals[r]
+                    marked.add((k, c))
+                    k += 1
+    return marked
+
+
+def arcade_match3_new_board():
+    board = [[None for _ in range(5)] for _ in range(5)]
     for r in range(5):
         for c in range(5):
-            if board[r][c] is None:
-                board[r][c] = random.choice(ARCADE_EMOJIS)
-    return len(marked)
+            choices = ARCADE_EMOJIS[:]
+            if c >= 2 and board[r][c-1] == board[r][c-2]:
+                choices = [x for x in choices if x != board[r][c-1]]
+            if r >= 2 and board[r-1][c] == board[r-2][c]:
+                choices = [x for x in choices if x != board[r-1][c]]
+            board[r][c] = random.choice(choices)
+    return board
+
+
+def arcade_match3_clear(board):
+    total = 0
+    while True:
+        marked = arcade_match3_find_matches(board)
+        if not marked:
+            break
+        total += len(marked)
+        for r, c in marked:
+            board[r][c] = None
+        for c in range(5):
+            values = [board[r][c] for r in range(5) if board[r][c] is not None]
+            values = [None] * (5 - len(values)) + values
+            for r in range(5):
+                board[r][c] = values[r]
+        for r in range(5):
+            for c in range(5):
+                if board[r][c] is None:
+                    board[r][c] = random.choice(ARCADE_EMOJIS)
+    return total
 
 
 def arcade_match3_board_text(board):
@@ -2582,7 +2606,7 @@ async def arcade_tetris_start(message: Message):
     user_id = message.from_user.id
     ensure_user(user_id, message.from_user.username or message.from_user.full_name)
     active[user_id] = ("arcade_tetris", [0] * 6, 2, 0)
-    await message.answer("🧱 ТЕТРИС AZERT\n\nПеремещай блок влево/вправо и опускай вниз. Заполняй горизонтальные линии!\n\n" + arcade_tetris_text([0]*6, 2, 0), reply_markup=arcade_tetris_keyboard())
+    await message.answer("🧱 ТЕТРИС AZERT\n\nВыбирай столбец кнопками ⬅️ и ➡️, затем нажимай ⬇️ Опустить. Заполни все 6 клеток одной горизонтали — линия исчезнет и принесёт 100 очков. Если столбец уже заполнен, выбери другой.\n\n" + arcade_tetris_text([0]*6, 2, 0), reply_markup=arcade_tetris_keyboard())
 
 
 def arcade_tetris_text(heights, col, score):
@@ -2608,9 +2632,9 @@ def arcade_tetris_keyboard():
 async def arcade_match3_start(message: Message):
     user_id = message.from_user.id
     ensure_user(user_id, message.from_user.username or message.from_user.full_name)
-    board = [[random.choice(ARCADE_EMOJIS) for _ in range(5)] for _ in range(5)]
+    board = arcade_match3_new_board()
     active[user_id] = ("arcade_match3", board, None, 0, 0)
-    await message.answer("💎 ТРИ В РЯД AZERT\n\nВыбери первую фишку, затем соседнюю для обмена. За комбинации начисляются очки.\n\n" + arcade_match3_board_text(board), reply_markup=arcade_match3_keyboard(board, None))
+    await message.answer("💎 ТРИ В РЯД AZERT\n\n1️⃣ Нажми на фишку. 2️⃣ Нажми на соседнюю сверху, снизу, слева или справа. Обмен пройдёт, только если получится линия из 3 и более одинаковых фишек. За каждую убранную фишку — 10 очков.\n\n" + arcade_match3_board_text(board), reply_markup=arcade_match3_keyboard(board, None))
 
 
 def arcade_match3_keyboard(board, selected):
@@ -2660,9 +2684,32 @@ async def arcade_callback(callback: CallbackQuery):
         await callback.answer("Сначала запусти эту игру.", show_alert=True)
         return
     if action == "quit":
+        confirm_kb = InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="✅ Да, завершить", callback_data=f"arcade:{game}:quit_yes"),
+             InlineKeyboardButton(text="↩️ Продолжить", callback_data=f"arcade:{game}:quit_no")]
+        ])
+        await callback.message.edit_text("⚠️ Точно хочешь завершить игру? Текущий результат будет сохранён как итоговый.", reply_markup=confirm_kb)
+        await callback.answer()
+        return
+    if action == "quit_no":
+        if game == "snake":
+            snake, food, direction, score = item[1:]
+            await callback.message.edit_text("🐍 ЗМЕЙКА AZERT\n\n" + arcade_snake_text(snake, food, score), reply_markup=arcade_snake_keyboard())
+        elif game == "tetris":
+            heights, col, score = item[1:]
+            await callback.message.edit_text("🧱 ТЕТРИС AZERT\n\n" + arcade_tetris_text(heights, col, score), reply_markup=arcade_tetris_keyboard())
+        elif game == "match3":
+            board, selected, score, moves = item[1:]
+            await callback.message.edit_text(f"💎 ТРИ В РЯД AZERT\nОчки: {score} · Комбинации: {moves}\n\n" + arcade_match3_board_text(board), reply_markup=arcade_match3_keyboard(board, selected))
+        elif game == "2048":
+            board, score = item[1:]
+            await callback.message.edit_text("🔢 2048 AZERT\n\n" + arcade_2048_text(board, score), reply_markup=arcade_2048_keyboard())
+        await callback.answer("Игра продолжается!")
+        return
+    if action == "quit_yes":
         score = item[-1] if game != "match3" else item[3]
         await arcade_finish(callback, user_id, {"snake":"Змейка","tetris":"Тетрис","match3":"Три в ряд","2048":"2048"}[game], score)
-        await callback.answer()
+        await callback.answer("Игра завершена.")
         return
     if game == "snake":
         snake, food, direction, score = item[1:]
@@ -2689,15 +2736,13 @@ async def arcade_callback(callback: CallbackQuery):
         elif action == "right": col = min(5, col+1)
         elif action == "drop":
             if heights[col] >= 8:
-                await arcade_finish(callback, user_id, "Тетрис", score)
-                await callback.answer("Поле заполнено!")
+                await callback.answer("Этот столбец уже заполнен — выбери другой.", show_alert=True)
                 return
             heights[col] += 1
+            score += 1
             if all(h >= 8 for h in heights):
-                heights = [0]*6
+                heights = [0] * 6
                 score += 100
-            else:
-                score += 1
         active[user_id] = ("arcade_tetris", heights, col, score)
         await callback.message.edit_text("🧱 ТЕТРИС AZERT\n\n" + arcade_tetris_text(heights, col, score), reply_markup=arcade_tetris_keyboard())
     elif game == "match3":
@@ -2709,12 +2754,14 @@ async def arcade_callback(callback: CallbackQuery):
             elif abs(selected[0]-r)+abs(selected[1]-c) == 1:
                 sr, sc = selected
                 board[sr][sc], board[r][c] = board[r][c], board[sr][sc]
-                cleared = arcade_match3_clear(board)
-                if cleared:
+                if arcade_match3_find_matches(board):
+                    cleared = arcade_match3_clear(board)
                     score += cleared * 10
                     moves += 1
+                    await callback.answer(f"Комбинация! +{cleared * 10} очков")
                 else:
                     board[sr][sc], board[r][c] = board[r][c], board[sr][sc]
+                    await callback.answer("Такой обмен не создаёт комбинацию. Попробуй другую пару.")
                 selected = None
             else:
                 selected = (r,c)
