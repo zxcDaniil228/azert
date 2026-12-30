@@ -2683,6 +2683,7 @@ async def arcade_callback(callback: CallbackQuery):
     if not item or item[0] != expected_type:
         await callback.answer("Сначала запусти эту игру.", show_alert=True)
         return
+    callback_notice = None
     if action == "quit":
         confirm_kb = InlineKeyboardMarkup(inline_keyboard=[
             [InlineKeyboardButton(text="✅ Да, завершить", callback_data=f"arcade:{game}:quit_yes"),
@@ -2758,10 +2759,10 @@ async def arcade_callback(callback: CallbackQuery):
                     cleared = arcade_match3_clear(board)
                     score += cleared * 10
                     moves += 1
-                    await callback.answer(f"Комбинация! +{cleared * 10} очков")
+                    callback_notice = f"Комбинация! +{cleared * 10} очков"
                 else:
                     board[sr][sc], board[r][c] = board[r][c], board[sr][sc]
-                    await callback.answer("Такой обмен не создаёт комбинацию. Попробуй другую пару.")
+                    callback_notice = "Такой обмен не создаёт комбинацию. Попробуй другую пару."
                 selected = None
             else:
                 selected = (r,c)
@@ -2789,7 +2790,7 @@ async def arcade_callback(callback: CallbackQuery):
             return
         active[user_id] = ("arcade_2048", board, score)
         await callback.message.edit_text("🔢 2048 AZERT\n\n" + arcade_2048_text(board, score), reply_markup=arcade_2048_keyboard())
-    await callback.answer()
+    await callback.answer(callback_notice) if callback_notice else await callback.answer()
 
 
 @dp.callback_query(F.data.startswith("arcade:view:"))
