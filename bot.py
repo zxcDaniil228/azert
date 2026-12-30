@@ -1109,10 +1109,55 @@ def record_answer_streak(user_id, streak):
         )
 
 
-def quiz_question_for_streak(streak):
-    # Каждые два правильных ответа убираем часть самых простых вопросов из выборки.
-    first_allowed = min(streak // 2, len(QUESTIONS) - 1)
-    return random.choice(QUESTIONS[first_allowed:])
+def build_quiz_bank():
+    """Формирует большую базу вопросов с тремя уровнями сложности."""
+    bank = {"easy": list(QUESTIONS[:20]), "medium": list(QUESTIONS[20:40]), "hard": list(QUESTIONS[40:])}
+
+    # Математика: разные множители и значения дают более 200 дополнительных заданий.
+    for left in range(2, 13):
+        for right in range(2, 13):
+            answer = left * right
+            options = [answer, answer + left, max(1, answer - right)]
+            if len(set(options)) == 3:
+                bank["medium"].append(
+                    (f"Чему равно {left} × {right}?", [str(x) for x in options], 0)
+                )
+
+    # Сложные вычисления на сложение и вычитание.
+    for left in range(15, 46, 3):
+        for right in range(7, 26, 3):
+            answer = left + right
+            options = [answer, answer + 7, answer - 5]
+            bank["hard"].append(
+                (f"Вычисли: {left} + {right} − 0?", [str(x) for x in options], 0)
+            )
+            if left > right:
+                difference = left - right
+                bank["hard"].append(
+                    (f"Вычисли: {left} − {right}?", [str(difference), str(difference + 4), str(max(0, difference - 3))], 0)
+                )
+
+    return bank
+
+
+QUIZ_BANK = build_quiz_bank()
+quiz_recent = {}
+
+
+def quiz_question_for_streak(streak, user_id=None):
+    """Сложность растёт вместе с серией; недавно показанные вопросы временно исключаются."""
+    level = "easy" if streak < 3 else ("medium" if streak < 7 else "hard")
+    pool = QUIZ_BANK[level]
+    recent = quiz_recent.get(user_id, []) if user_id is not None else []
+    available = [item for item in pool if item[0] not in recent]
+    if not available:
+        available = pool
+        recent = []
+    question = random.choice(available)
+    if user_id is not None:
+        recent = (recent + [question[0]])[-25:]
+        quiz_recent[user_id] = recent
+    return question
 
 
 def quiz_markup(options):
@@ -1177,7 +1222,7 @@ def streak_progress_text(streak):
 async def quiz(message: Message):
     user_id = message.from_user.id
     ensure_user(user_id, message.from_user.username or message.from_user.full_name)
-    question, options, correct = quiz_question_for_streak(0)
+    question, options, correct = quiz_question_for_streak(0, user_id)
     active[user_id] = ("quiz", options, correct, 0)
     await message.answer("🎮 ВИКТОРИНА AZERT\n\n" + question, reply_markup=quiz_markup(options))
 
@@ -1212,7 +1257,7 @@ async def answer_quiz(callback: CallbackQuery):
         record_answer_streak(user_id, streak)
         points, coins, xp, doubled = apply_double_reward(user_id, 10, 5, 10)
         unlocked = reward(user_id, points=points, coins=coins, xp=xp, game=(streak == 1))
-        question, next_options, next_correct = quiz_question_for_streak(streak)
+        question, next_options, next_correct = quiz_question_for_streak(streak, user_id)
         active[user_id] = ("quiz", next_options, next_correct, streak)
         boost_note = "\n⚡ Удвоитель сработал!" if doubled else ""
         await callback.message.edit_text(
