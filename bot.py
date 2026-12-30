@@ -2741,8 +2741,10 @@ async def arcade_callback(callback: CallbackQuery):
                 return
             heights[col] += 1
             score += 1
-            if all(h >= 8 for h in heights):
-                heights = [0] * 6
+            # Полная горизонтальная линия — в каждом из 6 столбцов
+            # есть хотя бы один блок на текущем нижнем уровне.
+            while min(heights) > 0:
+                heights = [h - 1 for h in heights]
                 score += 100
         active[user_id] = ("arcade_tetris", heights, col, score)
         await callback.message.edit_text("🧱 ТЕТРИС AZERT\n\n" + arcade_tetris_text(heights, col, score), reply_markup=arcade_tetris_keyboard())
@@ -2790,7 +2792,10 @@ async def arcade_callback(callback: CallbackQuery):
             return
         active[user_id] = ("arcade_2048", board, score)
         await callback.message.edit_text("🔢 2048 AZERT\n\n" + arcade_2048_text(board, score), reply_markup=arcade_2048_keyboard())
-    await callback.answer(callback_notice) if callback_notice else await callback.answer()
+    if callback_notice:
+        await callback.answer(callback_notice)
+    else:
+        await callback.answer()
 
 
 @dp.callback_query(F.data.startswith("arcade:view:"))
