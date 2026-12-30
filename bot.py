@@ -719,13 +719,15 @@ def games_keyboard():
         [KeyboardButton(text="🧮 Математический спринт")], [KeyboardButton(text="🧠 Найди пару")],
         [KeyboardButton(text="❓ Загадки")], [KeyboardButton(text="🍀 Удача дня")],
         [KeyboardButton(text="🔠 Перемешанные буквы")], [KeyboardButton(text="📈 Больше или меньше")],
+        [KeyboardButton(text="🐍 Змейка"), KeyboardButton(text="🧱 Тетрис")],
+        [KeyboardButton(text="💎 Три в ряд"), KeyboardButton(text="🔢 2048")],
         [KeyboardButton(text="⬅️ Главное меню")]
     ], resize_keyboard=True)
 
 
 @dp.message(F.text == "🎮 Игры")
 async def open_games(message: Message):
-    await message.answer("🎮 AZERT — ВЫБИРАЙ ИГРУ!\n\nВыбери одну из 10 игр и получай награды!", reply_markup=games_keyboard())
+    await message.answer("🎮 AZERT — ВЫБИРАЙ ИГРУ!\n\nТеперь доступно 14 игр. Выбирай и получай награды!", reply_markup=games_keyboard())
 
 
 @dp.message(F.text == "⬅️ Главное меню")
@@ -2416,6 +2418,322 @@ async def handle_text_game_answers(message: Message):
         )
 
 
+
+
+
+
+# Четыре аркадные игры с управлением через inline-кнопки Telegram.
+ARCADE_EMOJIS = ["🍎", "🍋", "🍇", "🍒", "🥝"]
+ARCADE_DIRECTIONS = {"up": (-1, 0), "down": (1, 0), "left": (0, -1), "right": (0, 1)}
+
+
+def arcade_board_keyboard(game, board, controls):
+    rows = []
+    for r, line in enumerate(board):
+        row = []
+        for col, value in enumerate(line):
+            label = str(value) if value not in (0, None, "") else "▫️"
+            row.append(InlineKeyboardButton(text=label, callback_data=f"arcade:view:{game}"))
+        rows.append(row)
+    for labels in controls:
+        rows.append([InlineKeyboardButton(text=label, callback_data=f"arcade:{game}:{action}") for label, action in labels])
+    rows.append([InlineKeyboardButton(text="⏹ Завершить игру", callback_data=f"arcade:{game}:quit")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def arcade_snake_keyboard():
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="⬆️", callback_data="arcade:snake:up")],
+        [InlineKeyboardButton(text="⬅️", callback_data="arcade:snake:left"),
+         InlineKeyboardButton(text="⬇️", callback_data="arcade:snake:down"),
+         InlineKeyboardButton(text="➡️", callback_data="arcade:snake:right")],
+        [InlineKeyboardButton(text="⏹ Завершить", callback_data="arcade:snake:quit")]
+    ])
+
+
+def arcade_2048_keyboard():
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="⬆️", callback_data="arcade:2048:up")],
+        [InlineKeyboardButton(text="⬅️", callback_data="arcade:2048:left"),
+         InlineKeyboardButton(text="⬇️", callback_data="arcade:2048:down"),
+         InlineKeyboardButton(text="➡️", callback_data="arcade:2048:right")],
+        [InlineKeyboardButton(text="⏹ Завершить", callback_data="arcade:2048:quit")]
+    ])
+
+
+def arcade_render_grid(board):
+    return "\n".join("".join(str(v) if v else "▫️" for v in row) for row in board)
+
+
+def arcade_new_2048():
+    board = [[0] * 4 for _ in range(4)]
+    for _ in range(2):
+        empty = [(r, c) for r in range(4) for c in range(4) if not board[r][c]]
+        r, c = random.choice(empty)
+        board[r][c] = 2
+    return board
+
+
+def arcade_move_2048(board, direction):
+    old = [row[:] for row in board]
+    gained = 0
+    for i in range(4):
+        if direction in ("left", "right"):
+            line = board[i][:]
+        else:
+            line = [board[r][i] for r in range(4)]
+        if direction in ("right", "down"):
+            line.reverse()
+        vals = [v for v in line if v]
+        merged = []
+        j = 0
+        while j < len(vals):
+            if j + 1 < len(vals) and vals[j] == vals[j + 1]:
+                merged.append(vals[j] * 2)
+                gained += vals[j] * 2
+                j += 2
+            else:
+                merged.append(vals[j])
+                j += 1
+        line = merged + [0] * (4 - len(merged))
+        if direction in ("right", "down"):
+            line.reverse()
+        if direction in ("left", "right"):
+            board[i] = line
+        else:
+            for r in range(4):
+                board[r][i] = line[r]
+    changed = board != old
+    if changed:
+        empty = [(r, c) for r in range(4) for c in range(4) if not board[r][c]]
+        if empty:
+            r, c = random.choice(empty)
+            board[r][c] = 4 if random.random() < 0.1 else 2
+    return changed, gained
+
+
+def arcade_match3_clear(board):
+    marked = set()
+    for r in range(5):
+        for c in range(5):
+            if c <= 2 and board[r][c] == board[r][c+1] == board[r][c+2]:
+                k = c
+                while k < 5 and board[r][k] == board[r][c]:
+                    marked.add((r, k)); k += 1
+            if r <= 2 and board[r][c] == board[r+1][c] == board[r+2][c]:
+                k = r
+                while k < 5 and board[k][c] == board[r][c]:
+                    marked.add((k, c)); k += 1
+    for r, c in marked:
+        board[r][c] = None
+    for c in range(5):
+        vals = [board[r][c] for r in range(5) if board[r][c] is not None]
+        vals = [None] * (5 - len(vals)) + vals
+        for r in range(5):
+            if board[r][c] is None:
+                board[r][c] = vals[r]
+    for r in range(5):
+        for c in range(5):
+            if board[r][c] is None:
+                board[r][c] = random.choice(ARCADE_EMOJIS)
+    return len(marked)
+
+
+def arcade_match3_board_text(board):
+    return "\n".join("".join(row) for row in board)
+
+
+@dp.message(F.text == "🐍 Змейка")
+async def arcade_snake_start(message: Message):
+    user_id = message.from_user.id
+    ensure_user(user_id, message.from_user.username or message.from_user.full_name)
+    snake = [(3, 3), (3, 2), (3, 1)]
+    food = (random.randrange(7), random.randrange(7))
+    while food in snake:
+        food = (random.randrange(7), random.randrange(7))
+    active[user_id] = ("arcade_snake", snake, food, "right", 0)
+    await message.answer("🐍 ЗМЕЙКА AZERT\n\nУправляй кнопками. Собирай 🍎 и не врезайся!\n\n" + arcade_snake_text(snake, food, 0), reply_markup=arcade_snake_keyboard())
+
+
+def arcade_snake_text(snake, food, score):
+    board = [["▫️" for _ in range(7)] for _ in range(7)]
+    fr, fc = food
+    board[fr][fc] = "🍎"
+    for r, c in snake[1:]:
+        board[r][c] = "🟩"
+    r, c = snake[0]
+    board[r][c] = "🐍"
+    return f"Очки: {score}\n" + "\n".join("".join(row) for row in board)
+
+
+@dp.message(F.text == "🧱 Тетрис")
+async def arcade_tetris_start(message: Message):
+    user_id = message.from_user.id
+    ensure_user(user_id, message.from_user.username or message.from_user.full_name)
+    active[user_id] = ("arcade_tetris", [0] * 6, 2, 0)
+    await message.answer("🧱 ТЕТРИС AZERT\n\nПеремещай блок влево/вправо и опускай вниз. Заполняй горизонтальные линии!\n\n" + arcade_tetris_text([0]*6, 2, 0), reply_markup=arcade_tetris_keyboard())
+
+
+def arcade_tetris_text(heights, col, score):
+    board = [["▫️" for _ in range(6)] for _ in range(8)]
+    for c, h in enumerate(heights):
+        for r in range(8-h, 8):
+            board[r][c] = "🟦"
+    if heights[col] < 8:
+        board[7-heights[col]][col] = "🟥"
+    return f"Очки: {score}\n" + "\n".join("".join(row) for row in board)
+
+
+def arcade_tetris_keyboard():
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="⬅️", callback_data="arcade:tetris:left"),
+         InlineKeyboardButton(text="⬇️ Опустить", callback_data="arcade:tetris:drop"),
+         InlineKeyboardButton(text="➡️", callback_data="arcade:tetris:right")],
+        [InlineKeyboardButton(text="⏹ Завершить", callback_data="arcade:tetris:quit")]
+    ])
+
+
+@dp.message(F.text == "💎 Три в ряд")
+async def arcade_match3_start(message: Message):
+    user_id = message.from_user.id
+    ensure_user(user_id, message.from_user.username or message.from_user.full_name)
+    board = [[random.choice(ARCADE_EMOJIS) for _ in range(5)] for _ in range(5)]
+    active[user_id] = ("arcade_match3", board, None, 0, 0)
+    await message.answer("💎 ТРИ В РЯД AZERT\n\nВыбери первую фишку, затем соседнюю для обмена. За комбинации начисляются очки.\n\n" + arcade_match3_board_text(board), reply_markup=arcade_match3_keyboard(board, None))
+
+
+def arcade_match3_keyboard(board, selected):
+    rows = []
+    for r in range(5):
+        row = []
+        for c in range(5):
+            label = board[r][c] + ("🔹" if selected == (r, c) else "")
+            row.append(InlineKeyboardButton(text=label, callback_data=f"arcade:match3:cell:{r}:{c}"))
+        rows.append(row)
+    rows.append([InlineKeyboardButton(text="⏹ Завершить", callback_data="arcade:match3:quit")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+@dp.message(F.text == "🔢 2048")
+async def arcade_2048_start(message: Message):
+    user_id = message.from_user.id
+    ensure_user(user_id, message.from_user.username or message.from_user.full_name)
+    board = arcade_new_2048()
+    active[user_id] = ("arcade_2048", board, 0)
+    await message.answer("🔢 2048 AZERT\n\nОбъединяй одинаковые числа стрелками и доберись до 2048!\n\n" + arcade_2048_text(board, 0), reply_markup=arcade_2048_keyboard())
+
+
+def arcade_2048_text(board, score):
+    return f"Очки: {score}\n" + "\n".join(" ".join(f"{v:4}" if v else "   ·" for v in row) for row in board)
+
+
+async def arcade_finish(callback, user_id, game_name, score):
+    active.pop(user_id, None)
+    points = max(5, min(100, score // 5))
+    coins = max(2, min(50, score // 20))
+    unlocked = reward(user_id, points=points, coins=coins, xp=10, game=True, win=(score > 0), game_name=game_name)
+    await callback.message.edit_text(f"🏁 Игра завершена: {game_name}\nРезультат: {score}\n\n+{points} баллов · +{coins} монет · +10 XP" + achievement_text(unlocked))
+
+
+@dp.callback_query(F.data.startswith("arcade:"))
+async def arcade_callback(callback: CallbackQuery):
+    user_id = callback.from_user.id
+    parts = callback.data.split(":")
+    game, action = parts[1], parts[2]
+    item = active.get(user_id)
+    expected_type = {"snake": "arcade_snake", "tetris": "arcade_tetris", "match3": "arcade_match3", "2048": "arcade_2048"}[game]
+    if not item or item[0] != expected_type:
+        await callback.answer("Сначала запусти эту игру.", show_alert=True)
+        return
+    if action == "quit":
+        score = item[-1] if game != "match3" else item[3]
+        await arcade_finish(callback, user_id, {"snake":"Змейка","tetris":"Тетрис","match3":"Три в ряд","2048":"2048"}[game], score)
+        await callback.answer()
+        return
+    if game == "snake":
+        snake, food, direction, score = item[1:]
+        if action not in ARCADE_DIRECTIONS:
+            await callback.answer(); return
+        dr, dc = ARCADE_DIRECTIONS[action]
+        head = (snake[0][0]+dr, snake[0][1]+dc)
+        eating = head == food
+        body = snake if eating else snake[:-1]
+        if not (0 <= head[0] < 7 and 0 <= head[1] < 7) or head in body:
+            await arcade_finish(callback, user_id, "Змейка", score)
+            await callback.answer("Столкновение! Игра окончена.")
+            return
+        snake = [head] + (snake if eating else snake[:-1])
+        if eating:
+            score += 10
+            free = [(r,c) for r in range(7) for c in range(7) if (r,c) not in snake]
+            food = random.choice(free) if free else None
+        active[user_id] = ("arcade_snake", snake, food, action, score)
+        await callback.message.edit_text("🐍 ЗМЕЙКА AZERT\n\n" + arcade_snake_text(snake, food, score), reply_markup=arcade_snake_keyboard())
+    elif game == "tetris":
+        heights, col, score = item[1:]
+        if action == "left": col = max(0, col-1)
+        elif action == "right": col = min(5, col+1)
+        elif action == "drop":
+            if heights[col] >= 8:
+                await arcade_finish(callback, user_id, "Тетрис", score)
+                await callback.answer("Поле заполнено!")
+                return
+            heights[col] += 1
+            if all(h >= 8 for h in heights):
+                heights = [0]*6
+                score += 100
+            else:
+                score += 1
+        active[user_id] = ("arcade_tetris", heights, col, score)
+        await callback.message.edit_text("🧱 ТЕТРИС AZERT\n\n" + arcade_tetris_text(heights, col, score), reply_markup=arcade_tetris_keyboard())
+    elif game == "match3":
+        board, selected, score, moves = item[1:]
+        if len(parts) == 5 and parts[2] == "cell":
+            r, c = int(parts[3]), int(parts[4])
+            if selected is None:
+                selected = (r,c)
+            elif abs(selected[0]-r)+abs(selected[1]-c) == 1:
+                sr, sc = selected
+                board[sr][sc], board[r][c] = board[r][c], board[sr][sc]
+                cleared = arcade_match3_clear(board)
+                if cleared:
+                    score += cleared * 10
+                    moves += 1
+                else:
+                    board[sr][sc], board[r][c] = board[r][c], board[sr][sc]
+                selected = None
+            else:
+                selected = (r,c)
+            active[user_id] = ("arcade_match3", board, selected, score, moves)
+            await callback.message.edit_text(f"💎 ТРИ В РЯД AZERT\nОчки: {score} · Комбинации: {moves}\n\n" + arcade_match3_board_text(board), reply_markup=arcade_match3_keyboard(board, selected))
+        else:
+            await callback.answer()
+            return
+    elif game == "2048":
+        board, score = item[1:]
+        changed, gained = arcade_move_2048(board, action)
+        score += gained
+        won = any(2048 in row for row in board)
+        moves_left = any(not board[r][c] for r in range(4) for c in range(4)) or any(
+            board[r][c] == board[r+1][c] for r in range(3) for c in range(4)
+        ) or any(board[r][c] == board[r][c+1] for r in range(4) for c in range(3))
+        if won:
+            active[user_id] = ("arcade_2048", board, score)
+            await arcade_finish(callback, user_id, "2048", score + 2048)
+            await callback.answer("Ты собрал 2048! 🎉")
+            return
+        if not moves_left:
+            await arcade_finish(callback, user_id, "2048", score)
+            await callback.answer("Ходов больше нет.")
+            return
+        active[user_id] = ("arcade_2048", board, score)
+        await callback.message.edit_text("🔢 2048 AZERT\n\n" + arcade_2048_text(board, score), reply_markup=arcade_2048_keyboard())
+    await callback.answer()
+
+
+@dp.callback_query(F.data.startswith("arcade:view:"))
+async def arcade_view_callback(callback: CallbackQuery):
+    await callback.answer()
 
 
 async def main():
